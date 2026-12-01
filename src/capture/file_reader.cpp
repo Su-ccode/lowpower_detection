@@ -76,7 +76,8 @@ void FileReader::runLoop() {
                 cap_.set(cv::CAP_PROP_POS_FRAMES, 0);
                 continue;
             } else {
-                LOG_INFO("[FileReader] ch%d 文件播完, 停止", channel_id_);
+                LOG_INFO("[FileReader] ch%d 文件播完, 停止 (decoded_frames=%lld)",
+                         channel_id_, static_cast<long long>(frame_index_));
                 break;
             }
         }

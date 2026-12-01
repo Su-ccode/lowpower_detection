@@ -21,6 +21,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 #include <opencv2/opencv.hpp>
 
@@ -57,6 +58,26 @@ static void printDetections(const DetectResult& det, int max_show = 10) {
 }
 
 int main(int argc, char* argv[]) {
+    if (argc >= 2 && std::strcmp(argv[1], "--replay") == 0) {
+        if (argc != 6 || std::strlen(argv[5]) != 1 || argv[5][0] < '0' || argv[5][0] > '3') {
+            fprintf(stderr, "Usage: %s --replay MODEL.rknn FRAME.ppm OUTPUT_DIR NPU_CORE\n", argv[0]);
+            return 2;
+        }
+        const cv::Mat image = cv::imread(argv[3], cv::IMREAD_COLOR);
+        RknnDetector detector;
+        if (image.empty() || !detector.init(argv[2], argv[5][0] - '0', 0.4f, 0.45f)) {
+            fprintf(stderr, "Cannot initialize replay for %s\n", argv[3]);
+            return 1;
+        }
+        const auto original = image.clone();
+        InferenceSample sample;
+        const auto result = detector.infer(image, &sample);
+        if (!detector.writeSample(argv[4], original, result, sample)) {
+            fprintf(stderr, "Cannot export replay to %s\n", argv[4]);
+            return 1;
+        }
+        return 0;
+    }
     printf("=== Inference Module Test (RknnDetector) ===\n");
 
     if (argc < 2) {

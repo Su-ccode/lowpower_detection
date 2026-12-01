@@ -35,6 +35,14 @@ struct DetectResult {
     int count = 0;
 };
 
+struct InferenceSample {
+    std::vector<uint8_t> rgb;
+    double pre_ms = 0;
+    double infer_ms = 0;
+    double post_ms = 0;
+    bool complete = false;
+};
+
 class RknnDetector {
 public:
     RknnDetector();
@@ -50,7 +58,9 @@ public:
 
     /// 对 BGR 图像进行推理
     /// @return 检测到的目标框列表
-    DetectResult infer(const cv::Mat& bgr_image);
+    DetectResult infer(const cv::Mat& bgr_image, InferenceSample* sample = nullptr);
+    bool writeSample(const std::string& directory, const cv::Mat& original,
+                     const DetectResult& result, const InferenceSample& sample) const;
 
     /// 获取模型输入尺寸
     int getInputWidth()  const { return model_width_; }
@@ -83,6 +93,7 @@ private:
     float conf_thresh_ = 0.4f;
     float nms_thresh_ = 0.45f;
     int class_count_ = 1;   // 单类检测 (person)
+    int npu_core_ = 0;
 
     uint8_t* input_buffer_ = nullptr;  // 预分配输入内存
     size_t input_size_ = 0;

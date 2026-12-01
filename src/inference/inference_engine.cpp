@@ -18,6 +18,8 @@
 #include "utils/logger.h"
 #include "utils/performance.h"
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
 #include <thread>
 
 namespace lpd {
@@ -30,6 +32,14 @@ InferenceEngine::~InferenceEngine() {
 
 bool InferenceEngine::initialize(const AppConfig& config) {
     config_ = config;
+    const char* sample_dir = std::getenv("LPD_SAMPLE_DIR");
+    if (sample_dir && *sample_dir) {
+        if (config.cameraCount() != 1) {
+            LOG_ERROR("[InferenceEngine] LPD_SAMPLE_DIR requires one camera");
+            return false;
+        }
+        sample_dir_ = sample_dir;
+    }
 
     // 创建 3 个 RKNN 检测器，分别绑定 NPU Core 0/1/2
     // RK3588 三核 NPU，每个核心加载同一模型，独立上下文
@@ -122,6 +132,25 @@ void InferenceEngine::setAlertMode(bool alert) {
     }
 }
 
+DetectResult InferenceEngine::inferFrame(int detector_index, int channel,
+                                        int64_t frame_index, const cv::Mat& frame) {
+    std::lock_guard<std::mutex> lock(detector_mutexes_[detector_index]);
+    auto& detector = *detectors_[detector_index];
+    if (sample_dir_.empty() || channel != 0) return detector.infer(frame);
+
+    const auto directory = std::filesystem::path(sample_dir_) / std::to_string(frame_index);
+    std::error_code error;
+    if (!std::filesystem::is_directory(directory, error)) return detector.infer(frame);
+
+    const auto original = frame.clone();
+    InferenceSample sample;
+    auto result = detector.infer(frame, &sample);
+    if (!detector.writeSample(directory.string(), original, result, sample)) {
+        LOG_ERROR("[InferenceEngine] sample export failed: %s", directory.c_str());
+    }
+    return result;
+}
+
 void InferenceEngine::inferLoop() {
     using namespace std::chrono;
     int n = capture_->getChannelCount();
@@ -180,9 +209,8 @@ void InferenceEngine::inferLoop() {
                 } else {
                     int det_idx = rr_counter_.fetch_add(1, std::memory_order_relaxed) % num_detectors_;
                     auto future = infer_pool_->submit(
-                        [this, det_idx, frame = cframe.frame]() -> DetectResult {
-                            std::lock_guard<std::mutex> lock(detector_mutexes_[det_idx]);
-                            return detectors_[det_idx]->infer(frame);
+                        [this, det_idx, ch, index = cframe.frame_index, frame = cframe.frame]() {
+                            return inferFrame(det_idx, ch, index, frame);
                         });
                     InferTask task;
                     task.channel_id     = ch;
@@ -201,9 +229,8 @@ void InferenceEngine::inferLoop() {
                 }
                 int det_idx = rr_counter_.fetch_add(1, std::memory_order_relaxed) % num_detectors_;
                 auto future = infer_pool_->submit(
-                    [this, det_idx, frame = cframe.frame]() -> DetectResult {
-                        std::lock_guard<std::mutex> lock(detector_mutexes_[det_idx]);
-                        return detectors_[det_idx]->infer(frame);
+                    [this, det_idx, ch, index = cframe.frame_index, frame = cframe.frame]() {
+                        return inferFrame(det_idx, ch, index, frame);
                     });
                 InferTask task;
                 task.channel_id     = ch;

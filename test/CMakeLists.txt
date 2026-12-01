@@ -60,6 +60,7 @@ add_test(NAME config COMMAND test_config "${PROJECT_ROOT}/config")
 add_lpd_test(test_capture)
 add_lpd_test(test_encoder)
 add_lpd_test(test_inference)
+target_link_libraries(test_inference "${OPENCV_PATH}/lib/libopencv_imgcodecs.so")
 add_lpd_test(test_recorder)
 add_lpd_test(test_tcp_sender)
 

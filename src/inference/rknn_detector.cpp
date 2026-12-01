@@ -17,7 +17,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
 
 namespace lpd {
 
@@ -49,6 +53,7 @@ bool RknnDetector::init(const std::string& model_path, int npu_core,
                          float conf_thresh, float nms_thresh) {
     conf_thresh_ = conf_thresh;
     nms_thresh_  = nms_thresh;
+    npu_core_ = npu_core;
 
     // 1. 加载模型文件
     FILE* fp = fopen(model_path.c_str(), "rb");
@@ -93,8 +98,8 @@ bool RknnDetector::init(const std::string& model_path, int npu_core,
         fprintf(stderr, "[RknnDetector] rknn_query SDK 失败\n");
         return false;
     }
-    fprintf(stdout, "[RknnDetector] RKNN SDK: %s, API: %s\n",
-            version.api_version, version.api_version);
+    fprintf(stdout, "[RknnDetector] RKNN API: %s, driver: %s\n",
+            version.api_version, version.drv_version);
 
     // 5. 查询输入输出信息
     ret = rknn_query(ctx_, RKNN_QUERY_IN_OUT_NUM, &io_num_, sizeof(io_num_));
@@ -153,10 +158,13 @@ bool RknnDetector::init(const std::string& model_path, int npu_core,
 // 推理
 // ================================================================
 
-DetectResult RknnDetector::infer(const cv::Mat& bgr_image) {
+DetectResult RknnDetector::infer(const cv::Mat& bgr_image, InferenceSample* sample) {
     DetectResult result;
+    if (sample) sample->complete = false;
     if (!initialized_ || bgr_image.empty()) return result;
 
+    using Clock = std::chrono::steady_clock;
+    const auto pre_start = sample ? Clock::now() : Clock::time_point{};
     int img_width  = bgr_image.cols;
     int img_height = bgr_image.rows;
 
@@ -176,6 +184,12 @@ DetectResult RknnDetector::infer(const cv::Mat& bgr_image) {
     inputs[0].buf          = input_buffer_;
     inputs[0].pass_through = 0;
 
+    auto infer_start = Clock::time_point{};
+    if (sample) {
+        sample->pre_ms = std::chrono::duration<double, std::milli>(Clock::now() - pre_start).count();
+        sample->rgb.assign(input_buffer_, input_buffer_ + input_size_);
+        infer_start = Clock::now();
+    }
     int ret = rknn_inputs_set(ctx_, io_num_.n_input, inputs);
     if (ret < 0) {
         fprintf(stderr, "[RknnDetector] rknn_inputs_set 失败 ret=%d\n", ret);
@@ -205,6 +219,7 @@ DetectResult RknnDetector::infer(const cv::Mat& bgr_image) {
         return result;
     }
 
+    const auto post_start = sample ? Clock::now() : Clock::time_point{};
     for (uint32_t i = 0; i < io_num_.n_output; i++) {
         outputs[i] = rk_outputs[i].buf;
     }
@@ -216,7 +231,53 @@ DetectResult RknnDetector::infer(const cv::Mat& bgr_image) {
     rknn_outputs_release(ctx_, io_num_.n_output, rk_outputs);
     delete[] rk_outputs;
 
+    if (sample) {
+        sample->infer_ms = std::chrono::duration<double, std::milli>(post_start - infer_start).count();
+        sample->post_ms = std::chrono::duration<double, std::milli>(Clock::now() - post_start).count();
+        sample->complete = true;
+    }
     return result;
+}
+
+bool RknnDetector::writeSample(const std::string& directory, const cv::Mat& original,
+                               const DetectResult& result, const InferenceSample& sample) const {
+    if (!sample.complete) return false;
+    const std::filesystem::path path(directory);
+    cv::Mat rgb;
+    cv::cvtColor(original, rgb, cv::COLOR_BGR2RGB);
+    std::ofstream original_file(path / "original.ppm", std::ios::binary);
+    original_file << "P6\n" << rgb.cols << ' ' << rgb.rows << "\n255\n";
+    for (int row = 0; row < rgb.rows; ++row) {
+        original_file.write(reinterpret_cast<const char*>(rgb.ptr(row)), rgb.cols * 3);
+    }
+    original_file.close();
+    if (!original_file) return false;
+    std::ofstream input(path / "input_rgb_nhwc_u8.bin", std::ios::binary);
+    input.write(reinterpret_cast<const char*>(sample.rgb.data()), sample.rgb.size());
+    input.close();
+    if (!input) return false;
+
+    const double x_scale = double(original.cols) / model_width_;
+    const double y_scale = double(original.rows) / model_height_;
+    std::ofstream boxes(path / "detections.csv");
+    boxes << "class_id,score,x1,y1,x2,y2\n" << std::setprecision(10);
+    for (const auto& box : result.boxes) {
+        boxes << box.class_id << ',' << box.confidence << ','
+              << std::clamp(box.x1 * x_scale, 0.0, double(original.cols)) << ','
+              << std::clamp(box.y1 * y_scale, 0.0, double(original.rows)) << ','
+              << std::clamp(box.x2 * x_scale, 0.0, double(original.cols)) << ','
+              << std::clamp(box.y2 * y_scale, 0.0, double(original.rows)) << '\n';
+    }
+    boxes.close();
+    if (!boxes) return false;
+
+    std::ofstream info(path / "sample.csv");
+    info << "width,height,input_width,input_height,npu_core,pre_ms,infer_ms,post_ms,detections\n"
+         << original.cols << ',' << original.rows << ',' << model_width_ << ',' << model_height_
+         << ',' << npu_core_ << ',' << sample.pre_ms << ',' << sample.infer_ms << ','
+         << sample.post_ms << ',' << result.count << '\n';
+    info.close();
+    return bool(info);
 }
 
 // ================================================================

@@ -134,6 +134,41 @@
                              └───────────────┘
 ```
 
+```mermaid
+flowchart TD
+    A["摄像头 / 视频文件"]
+    B["视频采集 / FFmpeg 解封装"]
+    C["MPP 硬件解码 · VPU"]
+    D["NV12 视频帧"]
+    E["RGA 图像预处理<br/>Resize / Letterbox / 色域转换"]
+    F["模型输入 Tensor"]
+    G["RKNN Runtime · NPU<br/>YOLO 推理"]
+    H["C++ 后处理 · CPU<br/>Decode / NMS"]
+    I["事件判断与管理"]
+    J["MPP 硬件编码 · VPU"]
+    K["FFmpeg 封装"]
+    L["事件录像文件"]
+
+    A --> B
+    B -->|压缩码流| C
+    C --> D
+    D --> E --> F --> G --> H --> I
+    D -->|录像帧| J
+    I -.->|录像控制| J
+    J --> K --> L
+
+    classDef vpu fill:#dbeafe,stroke:#60a5fa,color:#1e3a5f
+    classDef rga fill:#dcfce7,stroke:#86c99c,color:#14532d
+    classDef npu fill:#e0e7ff,stroke:#818cf8,color:#312e81
+    classDef cpu fill:#fef3c7,stroke:#d6b45c,color:#713f12
+
+    class C,J vpu
+    class E rga
+    class G npu
+    class B,H,I,K cpu
+
+```
+
 ### 多 NPU 并行推理
 
 ```

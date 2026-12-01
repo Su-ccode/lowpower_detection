@@ -72,6 +72,8 @@ public:
 private:
     /// 主推理循环：Phase 1 并行 NPU 检测 → Phase 2 串行后处理
     void inferLoop();
+    DetectResult inferFrame(int detector_index, int channel, int64_t frame_index,
+                            const cv::Mat& frame);
 
     /// 单帧后处理: 跟踪 → 靠近 → 行为 → 画框 (检测结果由外部传入)
     InferResult processResult(const ChannelFrame& cframe, const DetectResult& det);
@@ -84,6 +86,7 @@ private:
 
     AppConfig config_;
     CaptureManager* capture_ = nullptr;  // 不拥有
+    std::string sample_dir_;
 
     // 多 NPU 检测器池（每个 NPU 核心一个实例）
     static constexpr int MAX_NPU_CORES = 3;
