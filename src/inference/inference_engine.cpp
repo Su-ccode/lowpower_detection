@@ -263,6 +263,8 @@ void InferenceEngine::inferLoop() {
             }
         }
 
+        if (!stop_flag_.load() && cycle_cb_) cycle_cb_();
+
         // 记录推理延迟 (仅对真正做了后处理的帧)
         if (!tasks.empty()) {
             auto iter_end = steady_clock::now();

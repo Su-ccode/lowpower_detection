@@ -91,24 +91,47 @@ include_directories(
     ${OPENCV_PATH}/include/opencv4
 )
 
+# ================= YAML 配置依赖 =================
+set(LPD_YAML_READER_SOURCE "${PROJECT_SRC_DIR}/config/yaml_reader.cpp")
+set(LPD_YAML_LIBRARY "" CACHE FILEPATH "Path to a compatible prebuilt LPD YAML archive")
+if(LPD_YAML_LIBRARY OR CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    if(NOT LPD_YAML_LIBRARY)
+        set(LPD_YAML_LIBRARY "${PROJECT_ROOT}/thirdparty/yaml-cpp/liblpd_yaml.a")
+    endif()
+    if(NOT EXISTS "${LPD_YAML_LIBRARY}")
+        message(FATAL_ERROR "YAML static library not found: ${LPD_YAML_LIBRARY}")
+    endif()
+    add_library(lpd_yaml STATIC IMPORTED)
+    set_target_properties(lpd_yaml PROPERTIES IMPORTED_LOCATION "${LPD_YAML_LIBRARY}")
+else()
+    # Native configuration tests can use the host's yaml-cpp development package.
+    find_package(yaml-cpp CONFIG REQUIRED)
+    add_library(lpd_yaml STATIC "${LPD_YAML_READER_SOURCE}")
+    target_link_libraries(lpd_yaml PRIVATE yaml-cpp::yaml-cpp)
+endif()
+
 # ================= 源文件 =================
+set(LPD_CONFIG_SOURCES
+    ${PROJECT_SRC_DIR}/config/app_config.cpp
+    ${PROJECT_SRC_DIR}/config/app_config_yaml.cpp
+)
+add_library(lpd_config STATIC ${LPD_CONFIG_SOURCES})
+target_link_libraries(lpd_config PRIVATE lpd_yaml)
+
 # 递归收集 src/ 下所有 .cpp 文件
 file(GLOB_RECURSE SRC_SOURCES
     ${PROJECT_SRC_DIR}/*.cpp
 )
-
-set(LPD_ALL_SOURCES
-    ${PROJECT_SRC_DIR}/main.cpp
-    ${SRC_SOURCES}
-)
-
-message(STATUS "Sources: ${LPD_ALL_SOURCES}")
+list(REMOVE_ITEM SRC_SOURCES ${LPD_CONFIG_SOURCES} "${LPD_YAML_READER_SOURCE}")
+message(STATUS "Sources: ${SRC_SOURCES}")
 
 # ================= 构建目标 =================
-add_executable(low_power_detection ${LPD_ALL_SOURCES})
+add_executable(low_power_detection ${SRC_SOURCES})
 
 # ================= 链接库 =================
 target_link_libraries(low_power_detection
+    lpd_config
+
     # FFmpeg
     ${FFMPEG_PATH}/lib/libavcodec.so
     ${FFMPEG_PATH}/lib/libavformat.so
@@ -138,6 +161,7 @@ set_target_properties(low_power_detection PROPERTIES
 option(BUILD_TESTS "Build module tests" OFF)
 if(BUILD_TESTS)
     message(STATUS "Tests: ENABLED")
+    enable_testing()
     add_subdirectory(test)
 else()
     message(STATUS "Tests: disabled (use -DBUILD_TESTS=ON to enable)")
@@ -145,7 +169,9 @@ endif()
 
 # ================= 安装 =================
 install(TARGETS low_power_detection DESTINATION bin)
-install(FILES config/default.config DESTINATION etc/low_power_detection)
+install(FILES config/default.yaml config/mp4.yaml config/mp4_one.yaml
+        DESTINATION etc/low_power_detection)
+install(FILES thirdparty/licenses/yaml-cpp-LICENSE DESTINATION share/low_power_detection/licenses)
 install(DIRECTORY models/ DESTINATION share/low_power_detection/models
         FILES_MATCHING PATTERN "*.rknn")
 

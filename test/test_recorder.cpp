@@ -17,10 +17,16 @@
 #include "recording/recorder.h"
 #include "test_common.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <thread>
 #include <sys/stat.h>
 #include <opencv2/opencv.hpp>
+extern "C" {
+#include <libavformat/avformat.h>
+}
 
 using namespace lpd;
 using namespace lpd_test;
@@ -110,6 +116,12 @@ int main(int argc, char* argv[]) {
     printf("  Output: %s\n", path.c_str());
     TEST_ASSERT(!path.empty(), "Stop returns non-empty path");
     TEST_ASSERT(fileValid(path), "Output file exists and non-empty");
+    const auto day = std::filesystem::path(path).parent_path();
+    const auto filename = std::filesystem::path(path).filename().string();
+    const auto date = filename.size() >= 14 ? filename.substr(6, 8) : "00000000";
+    TEST_ASSERT(day.parent_path() == cfg.output_dir &&
+                day.filename() == date.substr(0, 4) + "-" + date.substr(4, 2) + "-" + date.substr(6, 2),
+                "Clip is filed under its local start date");
 
     struct stat st;
     stat(path.c_str(), &st);
@@ -131,6 +143,8 @@ int main(int argc, char* argv[]) {
         }
 
         std::string p = rec.stop();
+        TEST_ASSERT(p != path && std::find(files.begin(), files.end(), p) == files.end(),
+                    "Each session gets its own file");
         files.push_back(p);
         printf("  Cycle %d: %s (%s)\n", cycle, p.c_str(),
                fileValid(p) ? "OK" : "MISSING");
@@ -152,6 +166,22 @@ int main(int argc, char* argv[]) {
     bool second = rec.start();
     TEST_ASSERT(!second, "Second start rejected (already recording)");
     rec.stop();
+
+    TEST_SECTION("Test 6: MP4 preserves the interval between submitted frames");
+    TEST_ASSERT(rec.start(), "Timed recording starts");
+    rec.write(frame);
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    rec.write(frame);
+    const auto timed_path = rec.stop();
+    AVFormatContext* input = nullptr;
+    const int open_result = avformat_open_input(&input, timed_path.c_str(), nullptr, nullptr);
+    TEST_ASSERT(open_result == 0, "Timed MP4 can be opened");
+    if (input) {
+        TEST_ASSERT(input->duration >= 600000, "MP4 duration includes the 600 ms gap");
+        avformat_close_input(&input);
+    }
+    remove(timed_path.c_str());
+    remove(path.c_str());
 
     TEST_REPORT();
 }

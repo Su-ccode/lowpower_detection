@@ -11,7 +11,7 @@ main()
  ├── printBanner()                           # 打印 banner
  ├── signal(SIGINT/SIGTERM)                  # 注册退出信号处理
  ├── 解析命令行参数 (-c/--config)             # 指定配置文件路径
- ├── AppConfig::getInstance().load()          # 加载 .config 配置
+ ├── AppConfig::getInstance().load()          # 加载 YAML 配置
  ├── Pipeline::initialize(config)             # 创建子模块 + 注册回调
  │    ├── CaptureManager      → 4 路采集 (RTSP/MIPI/USB/MP4)
  │    ├── InferenceEngine     → 3 核 NPU 并行推理 + 分析
@@ -28,8 +28,8 @@ main()
 ### 用法
 
 ```bash
-./low_power_detection                           # 默认 default.config
-./low_power_detection -c my.config              # 指定配置
+./low_power_detection                           # 默认 config/default.yaml
+./low_power_detection -c config/board.yaml      # 指定配置
 ```
 
 ### 环境变量

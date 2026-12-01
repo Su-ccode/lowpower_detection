@@ -89,7 +89,7 @@
 | **性能监控** | StatsCollector：采集/推理/录制延迟、WATCH/ALERT FPS、丢帧率 |
 | **陀螺仪晃动检测** | 三轴角速度 → 幅值 → 去抖 → 晃动状态 |
 | **模块解耦** | 采集、推理、陀螺仪、管道为独立线程 |
-| **文件配置** | `.config` key=value 格式，无需重新编译 |
+| **文件配置** | YAML 格式，无需重新编译 |
 | **RGA 回退** | 所有 RGA 操作优雅降级到 OpenCV CPU 路径 |
 
 ---
@@ -99,7 +99,7 @@
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │                       main.cpp (入口)                             │
-│  1. 加载 AppConfig 单例 (.config 文件)                            │
+│  1. 加载 AppConfig 单例 (YAML 文件)                             │
 │  2. 创建 Pipeline (采集 + 推理 + 陀螺仪 + 录制 + 推流)            │
 │  3. 启动所有线程，等待 SIGINT/SIGTERM                             │
 └──────────────────────────────────────────────────────────────────┘
@@ -238,15 +238,15 @@ low_power_detection/
 ├── LICENSE
 ├── change.log                        # 详细变更历史
 ├── CMakeLists.txt                    # 构建配置（C++17，GLOB_RECURSE）
+├── build.sh                         # WSL 交叉编译并生成发布目录
+├── package.sh                       # 发布包打包脚本
 ├── script/
-│   ├── build.sh                      # 本地构建脚本
-│   ├── build_rk3588.sh               # 交叉编译脚本（aarch64）
 │   ├── run.sh                        # 多模式启动器
 │   └── run_mp4.sh                    # MP4 兼容封装
 ├── config/
-│   ├── default.config                # 默认配置模板
-│   ├── mp4.config                    # 4 路 MP4 测试配置
-│   └── mp4_one.config                # 1 路 MP4 测试配置
+│   ├── default.yaml                # 默认配置模板
+│   ├── mp4.yaml                    # 4 路 MP4 测试配置
+│   └── mp4_one.yaml                # 1 路 MP4 测试配置
 ├── todo.md
 │
 ├── src/
@@ -254,7 +254,7 @@ low_power_detection/
 │   │
 │   ├── config/
 │   │   ├── app_config.h              # 单例：所有配置字段 + 解析
-│   │   └── app_config.cpp            # .config key=value 解析器 + 默认值
+│   │   └── app_config.cpp            # 配置加载与默认值
 │   │
 │   ├── capture/
 │   │   ├── capture_manager.h/.cpp    # 多通道管理器（4 种模式）
@@ -337,20 +337,12 @@ low_power_detection/
 
 ```bash
 git clone https://github.com/Hww76/lowpower_detection.git
-cd low_power_detection
+cd lowpower_detection
 ```
 
-### 2. 设置第三方库
+### 2. 准备编译环境
 
-在 `thirdparty/` 中创建指向 SDK 路径的符号链接：
-
-```bash
-ln -s /path/to/rknn_api          thirdparty/rknn
-ln -s /path/to/mpp               thirdparty/mpp
-ln -s /path/to/rga               thirdparty/rga
-ln -s /path/to/ffmpeg-lite       thirdparty/ffmpeg-lite
-ln -s /path/to/opencv4-1         thirdparty/opencv4-1
-```
+在 x86_64 Ubuntu/WSL 安装 CMake 和 Make，并将 Arm GNU Toolchain 11.3.Rel1 放在 `/opt/toolchains/`。默认使用 `/opt/toolchains/arm-gnu-toolchain-11.3.rel1-x86_64-aarch64-none-linux-gnu`。如果安装在其他位置，可用 `TOOLCHAIN_DIR` 指定工具链根目录或 `bin/` 目录。
 
 ### 3. 放置模型
 
@@ -360,126 +352,114 @@ cp /path/to/your_person_detect.rknn models/person_detect.rknn
 
 ### 4. 编辑配置
 
-```bash
-# 4 路 RTSP 摄像头：编辑 camera0_url ~ camera3_url
-# 4 路 MP4 文件（离线测试）：
-#   camera{N}_mode = file
-#   camera{N}_url  = video/test{N}.mp4
-# 陀螺仪晃动检测：
-#   gyro_enabled = true
-```
+复制 `config/default.yaml` 为 `config/board.yaml`，修改 `cameras` 中的采集源。文件输入可使用 `config/mp4_one.yaml` 或 `config/mp4.yaml`，陀螺仪晃动检测由 `gyro.enabled` 控制。
 
 ### 5. 构建
 
-```bash
-./script/build_rk3588.sh                  # 为 RK3588 aarch64 交叉编译
-# 或在设备上本地编译：
-mkdir build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release && make -j$(nproc)
-```
+在 WSL 仓库根目录运行 `./build.sh`。编译成功后生成 `release/lowpower_detection/`，目标为 Ubuntu 22.04 / glibc 2.35 的 RK3588。
 
 ### 6. 运行
 
+使用下面的发布包将程序部署到板端。`./run.sh --mp4-one` 使用单路 MP4，`./run.sh --mipi --gyro` 使用 MIPI 摄像头与陀螺仪。自定义配置可通过 `./run.sh -c config/board.yaml` 加载。
+
+### 7. 打包部署到 RK3588
+
+在 WSL 仓库根目录编译并打包，然后上传到 RK3588。
+
 ```bash
-# 默认配置
-./script/run.sh
-
-# 4 路 MP4 文件（离线测试）
-./script/run.sh --mp4
-
-# MIPI 摄像头 + 陀螺仪晃动检测
-./script/run.sh --mipi --gyro
-
-# 自定义配置
-./low_power_detection -c /path/to/my.config
+./build.sh
+./package.sh
+scp release/lowpower_detection-rk3588.tar.gz rock@BOARD_IP:/tmp/
 ```
+
+编译成功后会重新生成 `release/lowpower_detection/`。`bin/` 存放主程序，`lib/` 存放板端共享库，`config/` 和 `models/` 存放配置与 RKNN 模型。`video/` 提供 MP4 输入，录像和性能统计分别写入 `clips/` 和 `log/`。用 `./build.sh --tests` 编译时，板端测试工具也会复制到 `tests/`。
+
+在板上执行：
+
+```bash
+tar -xzf /tmp/lowpower_detection-rk3588.tar.gz
+cd lowpower_detection
+./run.sh --check
+./run.sh --mp4-one
+```
+
+仓库有 `videos/people_crossing.mp4` 时，打包会提供它作为 `video/test1.mp4` 的默认样片。可在仓库的 `video/` 放入自定义 `test1.mp4` 至 `test4.mp4` 后重新编译打包。两份 MP4 预设默认只做本地录像。接实机摄像头时，修改 `config/default.yaml` 或用 `./run.sh -c config/board.yaml` 指定配置。
+
+发布包复用板端的 FFmpeg、MPP 和 RKNN，随包提供匹配的 OpenCV 和 RGA。[兼容性与实板验证记录](problem/rk3588-jammy-deployment/README.md)。
 
 ---
 
 ## 配置
 
-所有可用选项见 [default.config](config/default.config)。
+参见 [default.yaml](config/default.yaml) 和[配置字段说明](src/config/README.md)。
+
+相对路径以程序工作目录为准。`script/run.sh` 从仓库根目录启动程序。已有的 `.config` 文件可通过 `-c` 或 `LPD_CONFIG` 继续加载。
+
+CMake 将三份 YAML 模板安装到 `<prefix>/etc/low_power_detection`。使用安装后的程序时，可通过 `-c` 指定配置文件，从 `<prefix>/share/low_power_detection` 启动即可沿用模板中的模型相对路径。
 
 ### 采集模式
 
-```ini
-# RTSP 摄像头（MPP 硬件解码）
-camera0_mode = camera
-camera0_url = rtsp://admin:pass@192.168.1.101:554/stream
-
-# 本地 MP4 文件（CPU 软解码，用于离线测试）
-camera1_mode = file
-camera1_url = video/test1.mp4
-
-# MIPI 摄像头（V4L2 原始采集）
-camera2_mode = mipi
-camera2_url = /dev/video44
-camera2_width = 3840
-camera2_height = 2160
-camera2_pixel_format = nv12
-
-# USB 摄像头（V4L2 原始采集）
-camera3_mode = usb
-camera3_url = /dev/video81
-camera3_pixel_format = yuyv
+```yaml
+cameras:
+  - mode: camera
+    url: "rtsp://admin:pass@192.168.1.101:554/stream"
+    codec: h264
+  - mode: file
+    url: video/test1.mp4
+  - mode: mipi
+    url: /dev/video44
+    width: 3840
+    height: 2160
+    pixel_format: nv12
+  - mode: usb
+    url: /dev/video81
+    pixel_format: yuyv
 ```
 
 ### 关键参数
 
 | 参数 | 默认值 | 描述 |
 |------|--------|------|
-| `img_size` | 640 | NPU 模型输入尺寸（640×640） |
-| `conf_threshold` | 0.4 | 检测置信度阈值 |
-| `nms_threshold` | 0.45 | NMS IoU 阈值 |
-| `proximity_area_ratio` | 0.12 | BBox 面积 > 12% → "接近" |
-| `alert_hold_time_ms` | 2000 | 无任何触发后退出 ALERT 的毫秒数 |
-| `watch_frame_skip` | 10 | WATCH 中每 N 帧推理一次（丢弃其余） |
-| `alert_frame_skip` | 5 | ALERT 中每 N 帧推理一次（非推理帧仍合成+录制） |
-| `tracker_max_age` | 5 | 删除跟踪前最大连续丢失次数（推理帧中） |
-| `tracker_min_hits` | 2 | 确认跟踪前最小连续命中次数 |
-| `output_width` | 1280 | 2×2 合成宽度（2 × 640 瓦片） |
-| `output_height` | 1080 | 2×2 合成高度（2 × 540 瓦片） |
-| `stream_bitrate` | 2000000 | 录制/推流码率（2 Mbps） |
-| `enable_rtmp` | true | 告警后启用 RTMP 推流 |
-| `npu_core_mask` | 0 | NPU 核心：0=自动（三核并行），1~3=指定核心 |
+| `model.img_size` | 640 | NPU 模型输入尺寸（640×640） |
+| `model.conf_threshold` | 0.4 | 检测置信度阈值 |
+| `model.nms_threshold` | 0.45 | NMS IoU 阈值 |
+| `detection.proximity_area_ratio` | 0.12 | BBox 面积 > 12% → "接近" |
+| `detection.alert_hold_time_ms` | 2000 | 无任何触发后退出 ALERT 的毫秒数 |
+| `detection.watch_frame_skip` | 10 | WATCH 中每 N 帧推理一次（丢弃其余） |
+| `detection.alert_frame_skip` | 5 | ALERT 中每 N 帧推理一次（非推理帧仍合成+录制） |
+| `tracker.max_age` | 5 | 删除跟踪前最大连续丢失次数（推理帧中） |
+| `tracker.min_hits` | 2 | 确认跟踪前最小连续命中次数 |
+| `recording.width` | 1280 | 2×2 合成宽度（2 × 640 瓦片） |
+| `recording.height` | 1080 | 2×2 合成高度（2 × 540 瓦片） |
+| `streaming.bitrate` | 2000000 | 录制/推流码率（2 Mbps） |
+| `streaming.rtmp.enabled` | true | 告警后启用 RTMP 推流 |
+| `system.npu_core_mask` | 0 | NPU 核心：0=自动（三核并行），1~3=指定核心 |
 
 ### 陀螺仪晃动检测参数
 
 | 参数 | 默认值 | 描述 |
 |------|--------|------|
-| `gyro_enabled` | false | 启用陀螺仪晃动检测 |
-| `gyro_shake_threshold` | 15.0 | 角速度幅值阈值（°/s） |
-| `gyro_shake_confirm_ms` | 200 | 幅值需持续高于阈值多久才确认晃动 |
-| `gyro_shake_quiet_ms` | 2000 | 幅值需持续低于阈值多久才结束晃动 |
-| `gyro_device` | （自动） | 手动输入设备路径（空 = 自动扫描 `/dev/input/event*`） |
-| `gyro_misc_device` | `/dev/gyrosensor` | 传感器启用/禁用的杂项控制设备 |
-| `gyro_calib_sysfs` | `/sys/class/sensor_class/gyro_calibration` | 校准 sysfs 节点 |
+| `gyro.enabled` | false | 启用陀螺仪晃动检测 |
+| `gyro.shake_threshold` | 15.0 | 角速度幅值阈值（°/s） |
+| `gyro.shake_confirm_ms` | 200 | 幅值需持续高于阈值多久才确认晃动 |
+| `gyro.shake_quiet_ms` | 2000 | 幅值需持续低于阈值多久才结束晃动 |
+| `gyro.device` | （自动） | 手动输入设备路径（空 = 自动扫描 `/dev/input/event*`） |
+| `gyro.misc_device` | `/dev/gyrosensor` | 传感器启用/禁用的杂项控制设备 |
+| `gyro.calib_sysfs` | `/sys/class/sensor_class/gyro_calibration` | 校准 sysfs 节点 |
 
 ---
 
 ## 从源码构建
 
-### 交叉编译（针对 RK3588）
+### 在 WSL 交叉编译
 
 ```bash
-./script/build_rk3588.sh                                    # Release 构建
-./script/build_rk3588.sh --tests                            # 构建含测试
-./script/build_rk3588.sh --clean --tests                    # 清理后构建含测试
-
-# 手动 cmake 调用：
-cmake .. \
-  -DCMAKE_SYSTEM_NAME=Linux \
-  -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
-  -DCMAKE_C_COMPILER=/path/to/aarch64-none-linux-gnu-gcc \
-  -DCMAKE_CXX_COMPILER=/path/to/aarch64-none-linux-gnu-g++ \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DTHIRD_PARTY_ROOT=../thirdparty \
-  -DRKNN_PATH=../thirdparty/rknn \
-  -DMPP_PATH=../thirdparty/mpp \
-  -DRGA_PATH=../thirdparty/rga \
-  -DFFMPEG_PATH=../thirdparty/ffmpeg-lite \
-  -DOPENCV_PATH=../thirdparty/opencv4-1
-make -j$(nproc)
+./build.sh                  # 默认构建主程序并更新发布目录
+./build.sh --tests          # 同时构建并发布测试工具
+./build.sh --clean --tests  # 先清理已有目标后重新构建
 ```
+
+用 `JOBS` 可指定并行数，用 `BUILD_DIR` 可覆盖默认构建目录 `build-jammy/`。
 
 ### 依赖
 
@@ -490,22 +470,22 @@ make -j$(nproc)
 | `librga.so` | 硬件图像处理（缩放/色彩转换/合成） | 瑞芯微 SDK |
 | `ffmpeg-lite` | RTSP/RTMP 解复用、MP4 封装、RTMP 推流 | 瑞芯微 SDK / 自编译 |
 | OpenCV 4.x | 图像处理、VideoCapture（FILE 模式） | 瑞芯微 SDK / 自编译 |
+| yaml-cpp | YAML 配置解析 | 随仓库提供的 AArch64 静态库 |
 | pthread, dl | 线程、动态加载 | 系统 |
 
 ---
 
 ## 测试
 
-> 模块测试 · 压力测试 · 超参数扫描 — 全部在 RK3588 设备上运行（非交叉编译）。
+> 模块测试 · 压力测试 · 超参数扫描 — 硬件相关测试在 RK3588 板上运行。
 
 ### 构建测试
 
 ```bash
-./script/build_rk3588.sh --tests
-# 或：cd build && cmake .. -DBUILD_TESTS=ON && make -j$(nproc)
+./build.sh --tests
 ```
 
-将在 `build/test/` 下构建七个测试目标。
+测试程序发布到 `release/lowpower_detection/tests/`。
 
 ### 模块测试
 
@@ -539,10 +519,10 @@ make -j$(nproc)
 
 | 参数 | 值 | 数量 |
 |------|----|------|
-| `conf_threshold` | 0.20, 0.30, 0.40, 0.50 | 4 |
-| `proximity_area_ratio` | 0.05, 0.08, 0.12, 0.15, 0.20 | 5 |
-| `watch_frame_skip` | 5, 10, 15 | 3 |
-| `nms_threshold` | 0.30, 0.45, 0.60 | 3 |
+| `model.conf_threshold` | 0.20, 0.30, 0.40, 0.50 | 4 |
+| `detection.proximity_area_ratio` | 0.05, 0.08, 0.12, 0.15, 0.20 | 5 |
+| `detection.watch_frame_skip` | 5, 10, 15 | 3 |
+| `model.nms_threshold` | 0.30, 0.45, 0.60 | 3 |
 
 总计：**72 种组合**（15 秒视频约 24 分钟）。
 
@@ -555,7 +535,7 @@ make -j$(nproc)
 ## 路线图
 
 - [x] 项目骨架与架构设计
-- [x] 配置单例与 `.config` 解析器
+- [x] 配置单例与 YAML 解析器
 - [x] 线程安全工具（FrameBuffer、MemoryPool、ThreadPool、Logger）
 - [x] 所有模块的头文件接口
 - [x] DMA 分配器 + RGA 辅助（硬件缩放/色彩转换封装）

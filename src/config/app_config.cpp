@@ -8,8 +8,9 @@
 
 #include <fstream>
 #include <cstdlib>
-#include <cstring>
 #include <algorithm>
+#include <charconv>
+#include <filesystem>
 
 namespace lpd {
 
@@ -113,7 +114,9 @@ void AppConfig::setValue(const std::string& key, const std::string& value) {
         size_t end = key.find('_', 6);
         if (end == std::string::npos) return;
 
-        int idx = std::atoi(key.substr(6, end - 6).c_str());
+        int idx = 0;
+        const auto parsed = std::from_chars(key.data() + 6, key.data() + end, idx);
+        if (parsed.ec != std::errc{} || parsed.ptr != key.data() + end || idx < 0) return;
         std::string field = key.substr(end + 1);
 
         while ((int)cameras.size() <= idx) {
@@ -198,17 +201,27 @@ bool AppConfig::loadFromFile(const std::string& path) {
     }
 
     std::string line;
-    int line_no = 0;
-    while (std::getline(file, line)) {
-        line_no++;
-        try {
-            parseLine(line);
-        } catch (...) {
-            LOG_WARN("配置文件 %s 第 %d 行解析异常", path.c_str(), line_no);
+    AppConfig parsed;
+    const bool legacy = std::filesystem::path(path).extension() == ".config";
+    if (legacy) {
+        int line_no = 0;
+        while (std::getline(file, line)) {
+            ++line_no;
+            try {
+                parsed.parseLine(line);
+            } catch (...) {
+                LOG_WARN("配置文件 %s 第 %d 行解析异常", path.c_str(), line_no);
+            }
         }
+    } else if (!parsed.loadYaml(file, path)) {
+        return false;
     }
-    file.close();
-    applyDefaults();
+    if (file.bad()) {
+        LOG_ERROR("读取配置文件失败: %s", path.c_str());
+        return false;
+    }
+    parsed.applyDefaults(legacy);
+    *this = parsed;
     return true;
 }
 
@@ -221,18 +234,22 @@ bool AppConfig::load(const std::string& config_path) {
 
 bool AppConfig::loadFromDefault() {
     const char* env_path = std::getenv("LPD_CONFIG");
-    if (env_path && std::strlen(env_path) > 0) {
+    if (env_path && *env_path) {
         LOG_INFO("使用环境变量 LPD_CONFIG: %s", env_path);
         return loadFromFile(env_path);
     }
-    if (loadFromFile("config/default.config")) return true;
-    if (loadFromFile("default.config")) return true;
+    for (const char* path : {"config/default.yaml", "default.yaml",
+                             "config/default.config", "default.config"}) {
+        std::error_code error;
+        if (std::filesystem::exists(path, error) || error) 
+            return loadFromFile(path);
+    }
 
-    LOG_ERROR("未找到配置文件。请设置 LPD_CONFIG 或放置 config/default.config");
+    LOG_ERROR("未找到配置文件。请设置 LPD_CONFIG 或放置 config/default.yaml");
     return false;
 }
 
-void AppConfig::applyDefaults() {
+void AppConfig::applyDefaults(bool legacy) {
     if (cameras.empty()) {
         CameraConfig cam;
         cam.name = "camera0";
@@ -250,19 +267,23 @@ void AppConfig::applyDefaults() {
             if (cam.fallback_nodes.empty()) {
                 cam.fallback_nodes = {"/dev/video44", "/dev/video53", "/dev/video62", "/dev/video71"};
             }
-            cam.mipi_fallback = true;
+            if (legacy) cam.mipi_fallback = true;
         } else if (cam.mode == CaptureMode::USB_CAMERA) {
             if (cam.url.empty()) cam.url = "/dev/video81";
             if (cam.width <= 0) cam.width = 640;
             if (cam.height <= 0) cam.height = 480;
-            if (cam.pixel_format.empty() || cam.pixel_format == "nv12") cam.pixel_format = "yuyv";
+            if (cam.pixel_format.empty() || (legacy && cam.pixel_format == "nv12")) {
+                cam.pixel_format = "yuyv";
+            }
             cam.mipi_fallback = false;
         } else {
             if (cam.width <= 0) cam.width = 1920;
             if (cam.height <= 0) cam.height = 1080;
             if (cam.pixel_format.empty()) cam.pixel_format = "nv12";
         }
-        if (cam.fps <= 0)     cam.fps = 25;
+        if (cam.fps < 0 || (cam.fps == 0 && (legacy || cam.mode != CaptureMode::FILE_MP4))) {
+            cam.fps = 25;
+        }
         if (cam.codec.empty()) cam.codec = "h264";
         if (cam.buffer_count < 2) cam.buffer_count = 4;
     }

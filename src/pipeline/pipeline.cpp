@@ -13,6 +13,7 @@
 
 #include <chrono>
 #include <sys/stat.h>
+#include <utility>
 
 namespace lpd {
 
@@ -33,6 +34,10 @@ bool Pipeline::initialize(const AppConfig& config) {
         return false;
     }
     channel_count_ = capture_->getChannelCount();
+    if (channel_count_ > static_cast<int>(latest_frames_.size())) {
+        LOG_ERROR("2×2 录像最多支持 %zu 路，当前配置 %d 路", latest_frames_.size(), channel_count_);
+        return false;
+    }
     LOG_INFO("  [OK] CaptureManager (%d channels)", channel_count_);
 
     // 2. 推理模块
@@ -44,6 +49,7 @@ bool Pipeline::initialize(const AppConfig& config) {
     inference_->setResultCallback([this](const InferResult& r) {
         onInferResult(r);
     });
+    inference_->setCycleCallback([this] { onInferCycle(); });
     LOG_INFO("  [OK] InferenceEngine");
 
     // 3. 六轴传感器 (陀螺仪晃动检测)
@@ -109,16 +115,10 @@ void Pipeline::stop() {
     running_ = false;
     LOG_INFO("Pipeline 停止中...");
 
-    // 1. 如果还在 ALERT, 先退出 (内部调用 file_sender_->sendFile 发送最后的录像)
-    if (state_ == PipelineState::ALERT && recorder_ && recorder_->isRecording()) {
-        exitAlert();
-    }
-
-    // 2. 停采集 (shutdown FrameBuffer → 唤醒阻塞在 waitAndPop 的推理线程)
+    // 停采集和推理后再收尾，避免在途回调开启或写入另一段录像。
     if (capture_)       capture_->stopAll();
-
-    // 3. 停推理 (线程已被 FrameBuffer shutdown 唤醒, 可正常 join)
     if (inference_)     inference_->stop();
+    if (state_ == PipelineState::ALERT) exitAlert();
 
     // 4. 停陀螺仪
     if (gyro_reader_)   gyro_reader_->stop();
@@ -152,8 +152,9 @@ void Pipeline::printStats() const {
 // ================================================================
 
 void Pipeline::onInferResult(const InferResult& result) {
+    if (!running_) return;
     int ch = result.channel_id;
-    if (ch < 0 || ch >= 4) return;
+    if (ch < 0 || ch >= channel_count_) return;
 
     infer_result_count_++;
     if (!result.tracks.empty()) track_frame_count_++;
@@ -169,44 +170,33 @@ void Pipeline::onInferResult(const InferResult& result) {
 
     // 存储最新帧
     if (!result.frame.empty()) {
-        latest_frames_[ch] = result.frame.clone();
+        latest_frames_[ch] = result.frame;
         frame_ready_[ch] = true;
+        frames_updated_ = true;
     }
+    close_detected_ |= result.alert_triggered;
+}
 
-    if (state_ == PipelineState::WATCH) {
-        // WATCH: 推理引擎已做跳帧，这里每个回调都是有效推理结果
-        bool should_alert = result.alert_triggered;
-        if (!should_alert && gyro_reader_ && gyro_reader_->isEnabled()) {
-            should_alert = gyro_reader_->isShaking();
-        }
+void Pipeline::onInferCycle() {
+    if (!running_) return;
+    const bool updated = std::exchange(frames_updated_, false);
+    const bool close = std::exchange(close_detected_, false);
+    const bool shaking = (updated || state_ == PipelineState::ALERT) &&
+                         gyro_reader_ && gyro_reader_->isEnabled() && gyro_reader_->isShaking();
+    const auto now = std::chrono::steady_clock::now();
 
-        if (should_alert) {
-            enterAlert();
-        }
-    } else {
-        // ALERT: 每帧都合成+录制 (推理引擎保证每帧都回调)
-        auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::now().time_since_epoch()).count();
+    if (close || shaking) {
+        last_trigger_time_ = now;
+        if (state_ == PipelineState::WATCH) enterAlert();
+    }
+    if (state_ != PipelineState::ALERT) return;
 
-        // 刷新 close 时间戳: 有人靠近 或 陀螺仪仍在晃动 → 维持 ALERT
-        bool should_alert = result.alert_triggered;
-        if (!should_alert && gyro_reader_ && gyro_reader_->isEnabled()) {
-            should_alert = gyro_reader_->isShaking();
-        }
-        if (should_alert) {
-            last_close_time_ms_ = now_ms;
-        }
-
-        // 合成并录制
-        cv::Mat composite = composeGrid();
-        if (!composite.empty() && recorder_->isRecording()) {
-            recorder_->write(composite);
-        }
-
-        // 检查退出
-        if (shouldExitAlert()) {
-            exitAlert();
-        }
+    if (updated && recorder_->isRecording()) {
+        recorder_->write(composeGrid());
+    }
+    if (!close && !shaking &&
+        now - last_trigger_time_ >= std::chrono::milliseconds(config_.alert_hold_time_ms)) {
+        exitAlert();
     }
 }
 
@@ -222,21 +212,16 @@ void Pipeline::enterAlert() {
     if (inference_) inference_->setAlertMode(true);
     StatsCollector::instance().enterAlert();
 
-    auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
-    last_close_time_ms_ = now_ms;
-
     LOG_INFO("========================================");
     LOG_INFO("WATCH → ALERT (第 %d 次触发)", alert_count_);
     LOG_INFO("开始 2×2 合成录像...");
     LOG_INFO("========================================");
 
-    recorder_->start();
+    if (!recorder_->start()) LOG_ERROR("告警已触发，录像启动失败");
 }
 
 void Pipeline::exitAlert() {
     state_ = PipelineState::WATCH;
-    last_close_time_ms_ = 0;
 
     // 通知推理引擎切换回 WATCH 跳帧策略
     if (inference_) inference_->setAlertMode(false);
@@ -251,7 +236,7 @@ void Pipeline::exitAlert() {
 
     LOG_INFO("========================================");
     LOG_INFO("ALERT → WATCH");
-    LOG_INFO("录像已保存: %s", saved_path.c_str());
+    if (!saved_path.empty()) LOG_INFO("录像已保存: %s", saved_path.c_str());
     LOG_INFO("========================================");
 
     // 提交推流任务
@@ -272,17 +257,6 @@ void Pipeline::exitAlert() {
         file_sender_->sendFile(saved_path);
         LOG_INFO("文件发送任务已提交: %s", saved_path.c_str());
     }
-}
-
-bool Pipeline::shouldExitAlert() {
-    auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
-
-    if (last_close_time_ms_ > 0 &&
-        (now_ms - last_close_time_ms_) >= config_.alert_hold_time_ms) {
-        return true;
-    }
-    return false;
 }
 
 // ================================================================

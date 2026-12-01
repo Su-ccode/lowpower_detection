@@ -13,8 +13,8 @@
 #include <cstdio>
 #include <cstring>
 #include <chrono>
-#include <sys/stat.h>
-#include <sys/types.h>
+#include <ctime>
+#include <filesystem>
 
 extern "C" {
 #include <libavformat/avformat.h>
@@ -22,6 +22,14 @@ extern "C" {
 }
 
 namespace lpd {
+
+static bool createOutputDirectory(const std::filesystem::path& path) {
+    std::error_code error;
+    std::filesystem::create_directories(path, error);
+    if (!error) return true;
+    LOG_ERROR("[Recorder] 创建录像目录失败: %s (%s)", path.string().c_str(), error.message().c_str());
+    return false;
+}
 
 Recorder::Recorder() = default;
 
@@ -34,15 +42,7 @@ bool Recorder::initialize(const AppConfig& config) {
     output_dir_ = config.output_dir;
     drop_policy_ = config.recorder_frame_drop;
 
-    // 创建输出目录
-    struct stat st;
-    if (stat(output_dir_.c_str(), &st) != 0) {
-#ifdef _WIN32
-        mkdir(output_dir_.c_str());
-#else
-        mkdir(output_dir_.c_str(), 0755);
-#endif
-    }
+    if (!createOutputDirectory(output_dir_)) return false;
 
     LOG_INFO("[Recorder] 初始化完成, 输出目录: %s, 丢帧策略: %s", output_dir_.c_str(),
              drop_policy_ == FrameDropPolicy::DROP_OLDEST ? "drop_oldest" : "drop_newest");
@@ -59,21 +59,29 @@ bool Recorder::start() {
     int h = config_.output_height;  // 1080
     int fps = config_.output_fps;
 
-    // 生成文件名: clips/alert_YYYYMMDD_HHMMSS.mp4
-    auto now = std::chrono::system_clock::now();
-    auto time_t = std::chrono::system_clock::to_time_t(now);
-    std::tm tm_buf;
+    // 按录制开始时的本地日期归档。
+    const auto now = std::chrono::system_clock::now();
+    const auto seconds = std::chrono::floor<std::chrono::seconds>(now);
+    const auto timestamp = std::chrono::system_clock::to_time_t(seconds);
+    const auto microseconds = std::chrono::duration_cast<std::chrono::microseconds>(now - seconds);
+    std::tm tm_buf{};
 #ifdef _WIN32
-    localtime_s(&tm_buf, &time_t);
+    if (localtime_s(&tm_buf, &timestamp) != 0) return false;
 #else
-    localtime_r(&time_t, &tm_buf);
+    if (!localtime_r(&timestamp, &tm_buf)) return false;
 #endif
-    char filename[128];
-    snprintf(filename, sizeof(filename), "%s/alert_%04d%02d%02d_%02d%02d%02d.mp4",
-             output_dir_.c_str(),
-             tm_buf.tm_year + 1900, tm_buf.tm_mon + 1, tm_buf.tm_mday,
-             tm_buf.tm_hour, tm_buf.tm_min, tm_buf.tm_sec);
-    output_path_ = filename;
+    char day[16];
+    char date_time[32];
+    if (!std::strftime(day, sizeof(day), "%Y-%m-%d", &tm_buf) ||
+        !std::strftime(date_time, sizeof(date_time), "%Y%m%d_%H%M%S", &tm_buf)) {
+        return false;
+    }
+    const auto day_directory = std::filesystem::path(output_dir_) / day;
+    if (!createOutputDirectory(day_directory)) return false;
+    char filename[64];
+    std::snprintf(filename, sizeof(filename), "alert_%s_%06lld.mp4", date_time,
+                  static_cast<long long>(microseconds.count()));
+    output_path_ = (day_directory / filename).string();
 
     // 初始化 MPP 编码器
     encoder_ = std::make_unique<MppEncoder>();
@@ -136,8 +144,8 @@ bool Recorder::start() {
 
     is_recording_ = true;
     frame_index_ = 0;
-    start_time_ms_ = std::chrono::duration_cast<std::chrono::milliseconds>(
-        now.time_since_epoch()).count();
+    write_failed_ = false;
+    start_time_ = std::chrono::steady_clock::now();
 
     // 创建编码队列 (容量 30 帧) 并启动独立编码线程
     encode_queue_ = std::make_unique<FrameBuffer<EncodeTask>>(30, "encode_queue");
@@ -150,6 +158,7 @@ bool Recorder::start() {
 
 void Recorder::write(const cv::Mat& composite_frame) {
     if (!is_recording_ || !encode_queue_ || composite_frame.empty()) return;
+    const auto receive_time = std::chrono::steady_clock::now();
 
     int w = config_.output_width;
     int h = config_.output_height;
@@ -165,7 +174,7 @@ void Recorder::write(const cv::Mat& composite_frame) {
     // 克隆帧数据（调用方持有临时对象，共享 cv::Mat 内部 buffer 会导致竞争）
     EncodeTask task;
     task.frame = frame_to_encode.clone();
-    task.receive_time = std::chrono::steady_clock::now();
+    task.receive_time = receive_time;
 
     // 非阻塞入队（10ms 超时，避免阻塞推理线程）
     if (!encode_queue_->push(std::move(task), 10)) {
@@ -173,10 +182,7 @@ void Recorder::write(const cv::Mat& composite_frame) {
             // 丢弃最旧帧腾空间，保留最新画面
             EncodeTask old;
             encode_queue_->tryPop(old);
-            EncodeTask retry_task;
-            retry_task.frame = frame_to_encode.clone();
-            retry_task.receive_time = std::chrono::steady_clock::now();
-            if (!encode_queue_->push(std::move(retry_task), 10)) {
+            if (!encode_queue_->push(std::move(task), 10)) {
                 static int drop_count = 0;
                 if (++drop_count <= 3 || drop_count % 30 == 0)
                     LOG_WARN("[Recorder] 编码队列满，丢弃当前帧 (累计 %d)", drop_count);
@@ -197,15 +203,21 @@ void Recorder::write(const cv::Mat& composite_frame) {
 void Recorder::encodeLoop() {
     int w = config_.output_width;
     int h = config_.output_height;
+    const AVRational microseconds{1, 1000000};
+    int64_t first_pts = 0;
+    int64_t last_dts = AV_NOPTS_VALUE;
 
     EncodeTask task;
     while (encode_queue_->waitAndPop(task)) {  // shutdown + empty → false
-        if (task.frame.empty() || !encoder_) continue;
+        if (task.frame.empty() || !encoder_ || write_failed_) continue;
 
         // MPP 硬件编码 (在独立线程中安全阻塞)
         uint8_t pkt_buf[1024 * 1024];  // 1MB
         int pkt_size = sizeof(pkt_buf);
-        int ret = encoder_->encodeFrame(task.frame.data, w, h, pkt_buf, &pkt_size);
+        const auto pts = std::chrono::duration_cast<std::chrono::microseconds>(
+            task.receive_time - start_time_).count();
+        int64_t packet_pts;
+        int ret = encoder_->encodeFrame(task.frame.data, w, h, pkt_buf, &pkt_size, 0, pts, &packet_pts);
 
         if (ret == 0 && pkt_size > 0) {
             // 包装为 AVPacket 并写入 MP4
@@ -214,12 +226,24 @@ void Recorder::encodeLoop() {
             pkt.data         = pkt_buf;
             pkt.size         = pkt_size;
             pkt.stream_index = video_stream_->index;
-            pkt.pts          = frame_index_ * (1000 / config_.output_fps);
+            if (frame_index_ == 0) first_pts = packet_pts;
+            pkt.pts          = packet_pts - first_pts;
             pkt.dts          = pkt.pts;
-            pkt.duration     = 1000 / config_.output_fps;
+            pkt.duration     = av_rescale_q(1, {1, config_.output_fps}, microseconds);
 
-            av_packet_rescale_ts(&pkt, {1, 1000}, video_stream_->time_base);
-            av_interleaved_write_frame(fmt_ctx_, &pkt);
+            av_packet_rescale_ts(&pkt, microseconds, video_stream_->time_base);
+            // 两个采样可能在 MP4 时基下落入同一个 tick。
+            if (last_dts != AV_NOPTS_VALUE && pkt.dts <= last_dts) {
+                pkt.dts = last_dts + 1;
+                pkt.pts = pkt.dts;
+            }
+            last_dts = pkt.dts;
+            const int write_result = av_interleaved_write_frame(fmt_ctx_, &pkt);
+            if (write_result < 0) {
+                LOG_ERROR("[Recorder] 写视频包失败: %d (%s)", write_result, output_path_.c_str());
+                write_failed_ = true;
+                continue;
+            }
             frame_index_++;
 
             // 统计录制延迟: 收到帧 → MP4 封装完成
@@ -252,17 +276,29 @@ std::string Recorder::stop() {
 
     // 4. 关闭 FFmpeg muxer
     if (fmt_ctx_) {
-        av_write_trailer(fmt_ctx_);
-        if (!(fmt_ctx_->oformat->flags & AVFMT_NOFILE))
-            avio_closep(&fmt_ctx_->pb);
+        const int trailer_result = av_write_trailer(fmt_ctx_);
+        const int close_result = (fmt_ctx_->oformat->flags & AVFMT_NOFILE)
+            ? 0 : avio_closep(&fmt_ctx_->pb);
+        if (trailer_result < 0 || close_result < 0) {
+            LOG_ERROR("[Recorder] MP4 收尾失败: trailer=%d close=%d (%s)",
+                      trailer_result, close_result, output_path_.c_str());
+            write_failed_ = true;
+        }
         avformat_free_context(fmt_ctx_);
         fmt_ctx_ = nullptr;
     }
 
     is_recording_ = false;
     std::string path = output_path_;
-    LOG_INFO("[Recorder] 录制完成: %s (%lld frames)", path.c_str(), (long long)frame_index_);
     output_path_.clear();
+    if (frame_index_ == 0) {
+        std::error_code error;
+        std::filesystem::remove(path, error);
+        LOG_WARN("[Recorder] 录像无有效帧: %s", path.c_str());
+        return "";
+    }
+    if (write_failed_) return "";
+    LOG_INFO("[Recorder] 录制完成: %s (%lld frames)", path.c_str(), (long long)frame_index_);
     return path;
 }
 

@@ -247,7 +247,8 @@ FAIL:
 }
 
 int MppEncoder::encodeFrame(uint8_t* bgr_data, int width, int height,
-                            uint8_t* packet_data, int* packet_size, int bgr_stride) {
+                            uint8_t* packet_data, int* packet_size, int bgr_stride,
+                            int64_t pts, int64_t* packet_pts) {
     if (!initialized_) {
         fprintf(stderr, "[MppEncoder] not initialized\n");
         return -1;
@@ -323,11 +324,12 @@ int MppEncoder::encodeFrame(uint8_t* bgr_data, int width, int height,
         cv::cvtColor(bgr, yuv, cv::COLOR_BGR2YUV_I420);
     }
 
-    return encodeYuv(yuv_buffer_, yuv_buffer_size_, packet_data, packet_size);
+    return encodeYuv(yuv_buffer_, yuv_buffer_size_, packet_data, packet_size, pts, packet_pts);
 }
 
 int MppEncoder::encodeYuv(uint8_t* yuv_data, int yuv_size,
-                          uint8_t* packet_data, int* packet_size) {
+                          uint8_t* packet_data, int* packet_size, int64_t pts,
+                          int64_t* packet_pts) {
     if (!initialized_) return -1;
 
     MPP_RET ret;
@@ -359,6 +361,7 @@ int MppEncoder::encodeYuv(uint8_t* yuv_data, int yuv_size,
     mpp_frame_set_ver_stride(frame, height_);
     mpp_frame_set_fmt(frame, MPP_FMT_YUV420P);
     mpp_frame_set_buffer(frame, buffer);
+    mpp_frame_set_pts(frame, pts);
     mpp_frame_set_eos(frame, 0);
 
     ret = mpi_->encode_put_frame(ctx_, frame);
@@ -397,6 +400,7 @@ int MppEncoder::encodeYuv(uint8_t* yuv_data, int yuv_size,
         if (packet_data && *packet_size >= static_cast<int>(pkt_len)) {
             memcpy(packet_data, pkt_data, pkt_len);
             *packet_size = static_cast<int>(pkt_len);
+            if (packet_pts) *packet_pts = mpp_packet_get_pts(packet);
         } else {
             *packet_size = 0;
             mpp_packet_deinit(&packet);

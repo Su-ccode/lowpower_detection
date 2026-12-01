@@ -60,7 +60,7 @@ bool CaptureManager::createChannel(int channel_id, const AppConfig::CameraConfig
     } else if (cam_cfg.mode == CaptureMode::FILE_MP4) {
         int target_fps = cam_cfg.fps;
         ch.file_reader = std::make_unique<FileReader>(channel_id, cam_cfg.url,
-            target_fps, ch.buffer.get(), true);
+            target_fps, ch.buffer.get(), cam_cfg.loop);
         if (!ch.file_reader->open()) {
             LOG_ERROR("[CaptureManager] ch%d FileReader 打开失败", channel_id);
             return false;

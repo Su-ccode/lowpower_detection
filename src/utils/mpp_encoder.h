@@ -35,12 +35,16 @@ public:
     /// @param packet_data  输出: 编码后的 H264 数据
     /// @param packet_size  输出: 编码后数据大小
     /// @param bgr_stride   行步长 (0=width*3)
+    /// @param pts          输入帧时间戳
+    /// @param packet_pts   输出包携带的时间戳，可为空
     int encodeFrame(uint8_t* bgr_data, int width, int height,
-                    uint8_t* packet_data, int* packet_size, int bgr_stride = 0);
+                    uint8_t* packet_data, int* packet_size, int bgr_stride = 0,
+                    int64_t pts = 0, int64_t* packet_pts = nullptr);
 
     /// 编码一帧 YUV420P 数据
     int encodeYuv(uint8_t* yuv_data, int yuv_size,
-                  uint8_t* packet_data, int* packet_size);
+                  uint8_t* packet_data, int* packet_size, int64_t pts = 0,
+                  int64_t* packet_pts = nullptr);
 
     /// 获取 SPS/PPS 头信息 (用于 FFmpeg extradata)
     int getHeader(uint8_t* header_data, int* header_size);

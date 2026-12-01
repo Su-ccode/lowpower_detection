@@ -1,0 +1,23 @@
+# 单路 MP4，路径相对于程序工作目录。
+cameras:
+  - mode: file
+    url: video/test1.mp4
+    fps: 0   # 按源文件帧率播放。
+    loop: false
+
+model:
+  path: models/person_detect.rknn
+
+detection:
+  watch_frame_skip: 10
+  alert_frame_skip: 1
+  proximity_area_ratio: 0.12
+  alert_hold_time_ms: 4000  # 合并样片里短暂离开靠近阈值的同一次事件。
+
+recording:
+  output_dir: clips
+
+streaming:
+  rtmp:
+    enabled: false
+    url: "rtmp://192.168.1.200/live/stream"

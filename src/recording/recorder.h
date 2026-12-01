@@ -81,7 +81,8 @@ private:
     std::string output_path_;
     std::atomic<bool> is_recording_{false};
     int64_t frame_index_ = 0;
-    int64_t start_time_ms_ = 0;
+    bool write_failed_ = false;
+    std::chrono::steady_clock::time_point start_time_;
 };
 
 } // namespace lpd

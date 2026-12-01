@@ -89,7 +89,7 @@ Both sources feed into the same state machine — if **either** fires, ALERT is 
 | **Performance monitoring** | StatsCollector: capture/inference/record latency, WATCH/ALERT FPS, dropped frame rate |
 | **Gyro shake detection** | 3‑axis angular velocity → magnitude → debounce → shaking state |
 | **Decoupled modules** | Capture, Inference, Gyro, Pipeline are independent threads |
-| **File‑based config** | `.config` key=value format, no recompile needed |
+| **File‑based config** | YAML, no recompile needed |
 | **RGA fallback** | All RGA operations gracefully degrade to OpenCV CPU paths |
 
 ---
@@ -99,7 +99,7 @@ Both sources feed into the same state machine — if **either** fires, ALERT is 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │                       main.cpp (entry)                            │
-│  1. Load AppConfig singleton (.config file)                       │
+│  1. Load AppConfig singleton (YAML file)                         │
 │  2. Create Pipeline (Capture + Inference + Gyro + Record + Stream)│
 │  3. Start all threads, wait for SIGINT/SIGTERM                    │
 └──────────────────────────────────────────────────────────────────┘
@@ -239,15 +239,15 @@ low_power_detection/
 ├── LICENSE
 ├── change.log                        # Detailed change history
 ├── CMakeLists.txt                    # Build configuration (C++17, GLOB_RECURSE)
+├── build.sh                         # WSL cross-build and release staging
+├── package.sh                       # Create deployment archive
 ├── script/
-│   ├── build.sh                      # Native build script
-│   ├── build_rk3588.sh               # Cross-compilation script (aarch64)
 │   ├── run.sh                        # Multi-mode launcher
 │   └── run_mp4.sh                    # MP4 compatibility wrapper
 ├── config/
-│   ├── default.config                # Default configuration template
-│   ├── mp4.config                    # 4-channel MP4 test config
-│   └── mp4_one.config                # 1-channel MP4 test config
+│   ├── default.yaml                # Default configuration template
+│   ├── mp4.yaml                    # 4-channel MP4 test config
+│   └── mp4_one.yaml                # 1-channel MP4 test config
 ├── todo.md
 │
 ├── src/
@@ -255,7 +255,7 @@ low_power_detection/
 │   │
 │   ├── config/
 │   │   ├── app_config.h              # Singleton: all config fields + parse
-│   │   └── app_config.cpp            # .config key=value parser + defaults
+│   │   └── app_config.cpp            # Config loading and defaults
 │   │
 │   ├── capture/
 │   │   ├── capture_manager.h/.cpp    # Multi‑channel manager (4 modes)
@@ -338,20 +338,12 @@ low_power_detection/
 
 ```bash
 git clone https://github.com/Hww76/lowpower_detection.git
-cd low_power_detection
+cd lowpower_detection
 ```
 
-### 2. Setup Third‑party Libraries
+### 2. Prepare the build host
 
-Create symlinks in `thirdparty/` pointing to your SDK paths:
-
-```bash
-ln -s /path/to/rknn_api          thirdparty/rknn
-ln -s /path/to/mpp               thirdparty/mpp
-ln -s /path/to/rga               thirdparty/rga
-ln -s /path/to/ffmpeg-lite       thirdparty/ffmpeg-lite
-ln -s /path/to/opencv4-1         thirdparty/opencv4-1
-```
+Install CMake and Make on x86_64 Ubuntu/WSL and place Arm GNU Toolchain 11.3.Rel1 under `/opt/toolchains/`. The build uses `/opt/toolchains/arm-gnu-toolchain-11.3.rel1-x86_64-aarch64-none-linux-gnu` by default. Set `TOOLCHAIN_DIR` to the toolchain root or its `bin/` directory for a different installation location.
 
 ### 3. Place Model
 
@@ -361,126 +353,112 @@ cp /path/to/your_person_detect.rknn models/person_detect.rknn
 
 ### 4. Edit Configuration
 
-```bash
-# For 4× RTSP cameras: edit camera0_url ~ camera3_url
-# For 4× MP4 files (offline testing):
-#   camera{N}_mode = file
-#   camera{N}_url  = video/test{N}.mp4
-# For gyro shake detection:
-#   gyro_enabled = true
-```
+Copy `config/default.yaml` to `config/board.yaml` and set the URLs in `cameras`. Use `config/mp4_one.yaml` or `config/mp4.yaml` for file input. Set `gyro.enabled: true` to enable shake detection.
 
 ### 5. Build
 
-```bash
-./script/build_rk3588.sh                  # cross-compile for RK3588 aarch64
-# or natively on the device:
-mkdir build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release && make -j$(nproc)
-```
+Run `./build.sh` from the repository root in WSL. This stages `release/lowpower_detection/` for the RK3588 board running Ubuntu 22.04 and glibc 2.35.
 
 ### 6. Run
 
+Deploy the package below to the board. Use `./run.sh --mp4-one` for a single-channel MP4 test, `./run.sh --mipi --gyro` for MIPI with a gyroscope, or `./run.sh -c config/board.yaml` for a custom configuration.
+
+### 7. Package for RK3588
+
+Build and package in WSL from the repository root, then upload the archive.
+
 ```bash
-# Default config
-./script/run.sh
-
-# 4 MP4 files (offline test)
-./script/run.sh --mp4
-
-# MIPI camera with gyro shake detection
-./script/run.sh --mipi --gyro
-
-# Custom config
-./low_power_detection -c /path/to/my.config
+./build.sh
+./package.sh
+scp release/lowpower_detection-rk3588.tar.gz rock@BOARD_IP:/tmp/
 ```
+
+A successful build refreshes `release/lowpower_detection/` with the executable, shared libraries, launcher, configuration and RKNN model. A build with `--tests` also stages the board test executables. Available MP4 files from `video/` and `videos/` go into `video/` in the package. If present, `people_crossing.mp4` supplies the default `test1.mp4` sample.
+
+Extract and run on the board.
+
+```bash
+tar -xzf /tmp/lowpower_detection-rk3588.tar.gz
+cd lowpower_detection
+./run.sh --check
+./run.sh --mp4-one
+```
+
+The package uses the board’s FFmpeg, MPP and RKNN libraries and ships the matching OpenCV and RGA libraries. See the [compatibility and validation record](problem/rk3588-jammy-deployment/README.md).
 
 ---
 
 ## Configuration
 
-See [default.config](config/default.config) for all available options.
+See [default.yaml](config/default.yaml) and the [configuration reference](src/config/README.md).
+
+The program resolves relative paths from its working directory. `script/run.sh` runs the program from the repository root. Existing `.config` files can still be loaded with `-c` or `LPD_CONFIG`.
+
+CMake installs the three YAML templates in `<prefix>/etc/low_power_detection`. When using an installed binary, pass the configuration path with `-c` and run from `<prefix>/share/low_power_detection` to use the bundled model path.
 
 ### Capture Modes
 
-```ini
-# RTSP camera (MPP hardware decode)
-camera0_mode = camera
-camera0_url = rtsp://admin:pass@192.168.1.101:554/stream
-
-# Local MP4 file (CPU soft decode, for offline testing)
-camera1_mode = file
-camera1_url = video/test1.mp4
-
-# MIPI camera (V4L2 raw capture)
-camera2_mode = mipi
-camera2_url = /dev/video44
-camera2_width = 3840
-camera2_height = 2160
-camera2_pixel_format = nv12
-
-# USB camera (V4L2 raw capture)
-camera3_mode = usb
-camera3_url = /dev/video81
-camera3_pixel_format = yuyv
+```yaml
+cameras:
+  - mode: camera
+    url: "rtsp://admin:pass@192.168.1.101:554/stream"
+    codec: h264
+  - mode: file
+    url: video/test1.mp4
+  - mode: mipi
+    url: /dev/video44
+    width: 3840
+    height: 2160
+    pixel_format: nv12
+  - mode: usb
+    url: /dev/video81
+    pixel_format: yuyv
 ```
 
 ### Key Parameters
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `img_size` | 640 | NPU model input size (640×640) |
-| `conf_threshold` | 0.4 | Detection confidence threshold |
-| `nms_threshold` | 0.45 | NMS IoU threshold |
-| `proximity_area_ratio` | 0.12 | BBox area > 12% → "close" |
-| `alert_hold_time_ms` | 2000 | Ms without any trigger before exiting ALERT |
-| `watch_frame_skip` | 10 | NPU infer every Nth frame in WATCH (discards rest) |
-| `alert_frame_skip` | 5 | NPU infer every Nth frame in ALERT (non‑inferred frames still composite+record) |
-| `tracker_max_age` | 5 | Max consecutive misses before deleting a track (in inference frames) |
-| `tracker_min_hits` | 2 | Min consecutive hits before confirming a track |
-| `output_width` | 1280 | 2×2 composite width (2 × 640 tile) |
-| `output_height` | 1080 | 2×2 composite height (2 × 540 tile) |
-| `stream_bitrate` | 2000000 | Recording/push bitrate (2 Mbps) |
-| `enable_rtmp` | true | Enable RTMP streaming after alert |
-| `npu_core_mask` | 0 | NPU core: 0=auto (3‑core parallel), 1~3=specific core |
+| `model.img_size` | 640 | NPU model input size (640×640) |
+| `model.conf_threshold` | 0.4 | Detection confidence threshold |
+| `model.nms_threshold` | 0.45 | NMS IoU threshold |
+| `detection.proximity_area_ratio` | 0.12 | BBox area > 12% → "close" |
+| `detection.alert_hold_time_ms` | 2000 | Ms without any trigger before exiting ALERT |
+| `detection.watch_frame_skip` | 10 | NPU infer every Nth frame in WATCH (discards rest) |
+| `detection.alert_frame_skip` | 5 | NPU infer every Nth frame in ALERT (non‑inferred frames still composite+record) |
+| `tracker.max_age` | 5 | Max consecutive misses before deleting a track (in inference frames) |
+| `tracker.min_hits` | 2 | Min consecutive hits before confirming a track |
+| `recording.width` | 1280 | 2×2 composite width (2 × 640 tile) |
+| `recording.height` | 1080 | 2×2 composite height (2 × 540 tile) |
+| `streaming.bitrate` | 2000000 | Recording/push bitrate (2 Mbps) |
+| `streaming.rtmp.enabled` | true | Enable RTMP streaming after alert |
+| `system.npu_core_mask` | 0 | NPU core: 0=auto (3‑core parallel), 1~3=specific core |
 
 ### Gyro Shake Detection Parameters
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `gyro_enabled` | false | Enable gyroscope shake detection |
-| `gyro_shake_threshold` | 15.0 | Angular velocity magnitude threshold (°/s) |
-| `gyro_shake_confirm_ms` | 200 | How long magnitude must stay above threshold to confirm shaking |
-| `gyro_shake_quiet_ms` | 2000 | How long magnitude must stay below threshold to end shaking |
-| `gyro_device` | (auto) | Manual input device path (empty = auto‑scan `/dev/input/event*`) |
-| `gyro_misc_device` | `/dev/gyrosensor` | Misc control device for sensor enable/disable |
-| `gyro_calib_sysfs` | `/sys/class/sensor_class/gyro_calibration` | Calibration sysfs node |
+| `gyro.enabled` | false | Enable gyroscope shake detection |
+| `gyro.shake_threshold` | 15.0 | Angular velocity magnitude threshold (°/s) |
+| `gyro.shake_confirm_ms` | 200 | How long magnitude must stay above threshold to confirm shaking |
+| `gyro.shake_quiet_ms` | 2000 | How long magnitude must stay below threshold to end shaking |
+| `gyro.device` | (auto) | Manual input device path (empty = auto‑scan `/dev/input/event*`) |
+| `gyro.misc_device` | `/dev/gyrosensor` | Misc control device for sensor enable/disable |
+| `gyro.calib_sysfs` | `/sys/class/sensor_class/gyro_calibration` | Calibration sysfs node |
 
 ---
 
 ## Build from Source
 
-### Cross‑compilation (for RK3588)
+### Cross-compile in WSL
 
 ```bash
-./script/build_rk3588.sh                                    # Release build
-./script/build_rk3588.sh --tests                            # Build with tests
-./script/build_rk3588.sh --clean --tests                    # Clean build with tests
-
-# Manual cmake invocation:
-cmake .. \
-  -DCMAKE_SYSTEM_NAME=Linux \
-  -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
-  -DCMAKE_C_COMPILER=/path/to/aarch64-none-linux-gnu-gcc \
-  -DCMAKE_CXX_COMPILER=/path/to/aarch64-none-linux-gnu-g++ \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DTHIRD_PARTY_ROOT=../thirdparty \
-  -DRKNN_PATH=../thirdparty/rknn \
-  -DMPP_PATH=../thirdparty/mpp \
-  -DRGA_PATH=../thirdparty/rga \
-  -DFFMPEG_PATH=../thirdparty/ffmpeg-lite \
-  -DOPENCV_PATH=../thirdparty/opencv4-1
-make -j$(nproc)
+./build.sh                  # Build the application and stage the release
+./build.sh --tests          # Add the test tools to the release
+./build.sh --clean --tests  # Clean and rebuild all targets
 ```
+
+Set `JOBS` to change the parallelism or `BUILD_DIR` to override `build-jammy/`.
 
 ### Dependencies
 
@@ -491,19 +469,19 @@ make -j$(nproc)
 | `librga.so` | HW image processing (resize/cvtcolor/compose) | Rockchip SDK |
 | `ffmpeg-lite` | Demux RTSP/RTMP, MP4 mux, RTMP push | Rockchip SDK / self‑build |
 | OpenCV 4.x | Image processing, VideoCapture (FILE mode) | Rockchip SDK / self‑build |
+| yaml-cpp | YAML configuration parsing | Bundled AArch64 static library |
 | pthread, dl | Threading, dynamic load | System |
 
 ---
 
 ## Testing
 
-> Module tests · Stress tests · Hyperparameter sweep — all run on the RK3588 device (not cross‑compiled).
+> Module tests · Stress tests · Hyperparameter sweep — hardware tests run on RK3588.
 
 ### Build Tests
 
 ```bash
-./script/build_rk3588.sh --tests
-# or: cd build && cmake .. -DBUILD_TESTS=ON && make -j$(nproc)
+./build.sh --tests
 ```
 
 Seven test targets will be built under `build/test/`.
@@ -540,10 +518,10 @@ Cartesian‑product traversal of detection thresholds to find the optimal parame
 
 | Parameter | Values | Count |
 |-----------|--------|-------|
-| `conf_threshold` | 0.20, 0.30, 0.40, 0.50 | 4 |
-| `proximity_area_ratio` | 0.05, 0.08, 0.12, 0.15, 0.20 | 5 |
-| `watch_frame_skip` | 5, 10, 15 | 3 |
-| `nms_threshold` | 0.30, 0.45, 0.60 | 3 |
+| `model.conf_threshold` | 0.20, 0.30, 0.40, 0.50 | 4 |
+| `detection.proximity_area_ratio` | 0.05, 0.08, 0.12, 0.15, 0.20 | 5 |
+| `detection.watch_frame_skip` | 5, 10, 15 | 3 |
+| `model.nms_threshold` | 0.30, 0.45, 0.60 | 3 |
 
 Total: **72 combinations** (~24 minutes for a 15‑second video).
 
@@ -556,7 +534,7 @@ Total: **72 combinations** (~24 minutes for a 15‑second video).
 ## Roadmap
 
 - [x] Project skeleton & architecture design
-- [x] Config singleton with `.config` parser
+- [x] Config singleton with YAML parser
 - [x] Thread‑safe utilities (FrameBuffer, MemoryPool, ThreadPool, Logger)
 - [x] Header interfaces for all modules
 - [x] DMA allocator + RGA helper (hardware resize/cvtColor wrapper)
@@ -651,7 +629,7 @@ InferenceEngine:
 ```
 src/
 ├── main.cpp                 # 程序入口 → 解析参数 → 启动 Pipeline
-├── config/                  # AppConfig 单例 (.config 解析, 7 类配置项)
+├── config/                  # AppConfig 单例 (YAML 配置加载)
 ├── capture/                 # CaptureManager + StreamLoader + FileReader + V4L2
 ├── inference/               # RknnDetector + Tracker + InferenceEngine (多 NPU)
 ├── sensors/                 # GyroReader (陀螺仪读取 + 晃动判定)
@@ -672,23 +650,17 @@ src/
 - **陀螺仪晃动检测**：三轴角速度 → 幅值 → 去抖 → 与人体检测联动
 - WATCH/ALERT 双模式（可配置 `watch_frame_skip` + `alert_frame_skip`），有人靠近 **或** 晃动 → 立即 ALERT，无人+无晃动 hold_time → WATCH
 - 模块解耦：采集、推理、陀螺仪、推流独立线程，通过 FrameBuffer/回调 通信
-- 文件配置：.config 格式，无需重新编译
+- 文件配置：YAML 格式，无需重新编译
 - `./script/run.sh` 多模式启动器：mp4/mipi/usb/mixed/sweep + --gyro
 
 ## 构建
 
 ```bash
-./script/build_rk3588.sh                  # 交叉编译 (aarch64)
+./build.sh   # 在 WSL 交叉编译
+./package.sh
 
-# 或本地编译：
-mkdir build && cd build
-cmake .. -DCMAKE_BUILD_TYPE=Release
-make -j$(nproc)
-
-# 运行
-./script/run.sh --mp4                     # 4 路 MP4 离线测试
-./script/run.sh --mipi --gyro             # MIPI 摄像头 + 陀螺仪晃动检测
-./low_power_detection -c config/default.config
+# 在板上解压后运行
+./run.sh --mp4-one
 ```
 
 ## 测试
@@ -698,7 +670,7 @@ make -j$(nproc)
 ### 编译测试
 
 ```bash
-./script/build_rk3588.sh --tests
+./build.sh --tests
 ```
 
 ### 模块测试

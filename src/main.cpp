@@ -4,16 +4,15 @@
  *
  * 启动流程:
  *   1. 解析命令行参数 (--config)
- *   2. 加载 .config 配置文件 (支持 camera + file 两种采集模式)
+ *   2. 加载 YAML 配置文件
  *   3. 创建 Pipeline (内部组装 Capture/Inference/Record/Stream)
  *   4. 启动管道
  *   5. 等待退出信号 (Ctrl+C)
  *   6. 打印统计信息
  *
  * 用法:
- *   ./low_power_detection                              # 使用 default.config
- *   ./low_power_detection --config my_config.config     # 指定配置文件
- *   ./low_power_detection -c my_config.config           # 简写
+ *   ./low_power_detection                          # 使用 config/default.yaml
+ *   ./low_power_detection -c config/board.yaml      # 指定配置文件
  */
 
 #include "config/app_config.h"
@@ -55,13 +54,16 @@ void printBanner() {
 void printUsage(const char* prog) {
     std::cout << "用法: " << prog << " [选项]\n\n"
               << "选项:\n"
-              << "  -c, --config <path>   指定配置文件路径 (默认: default.config)\n"
+              << "  -c, --config <path>   指定配置文件路径 (默认: config/default.yaml)\n"
+              << "  --gyro                启用陀螺仪晃动检测\n"
               << "  -h, --help            显示此帮助信息\n"
               << "  -v, --version         显示版本信息\n"
               << "\n"
-              << "采集模式 (在配置文件中设置 camera{N}_mode):\n"
-              << "  camera  - RTSP/RTMP/V4L2 实时摄像头采集\n"
-              << "  file    - 本地 MP4 视频文件读取 (支持 4 路独立文件)\n"
+              << "采集模式 (在 YAML 的 cameras 列表中设置 mode):\n"
+              << "  camera  - RTSP/RTMP 编码流\n"
+              << "  file    - 本地 MP4 视频文件\n"
+              << "  mipi    - MIPI 摄像头 V4L2 采集\n"
+              << "  usb     - USB 摄像头 V4L2 采集\n"
               << "\n"
               << "环境变量:\n"
               << "  LPD_CONFIG            配置文件路径 (命令行优先)\n"
@@ -80,6 +82,7 @@ int main(int argc, char* argv[]) {
 
     // ---- 命令行解析 ----
     std::string config_path;
+    bool enable_gyro = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "-h") == 0 || std::strcmp(argv[i], "--help") == 0) {
             printUsage(argv[0]);
@@ -89,9 +92,14 @@ int main(int argc, char* argv[]) {
             std::cout << "Low Power Detection v1.0.0" << std::endl;
             return 0;
         }
-        if ((std::strcmp(argv[i], "-c") == 0 || std::strcmp(argv[i], "--config") == 0)
-            && i + 1 < argc) {
+        if (std::strcmp(argv[i], "-c") == 0 || std::strcmp(argv[i], "--config") == 0) {
+            if (i + 1 == argc || argv[i + 1][0] == '-') {
+                LOG_ERROR("%s 缺少配置文件路径", argv[i]);
+                return 1;
+            }
             config_path = argv[++i];
+        } else if (std::strcmp(argv[i], "--gyro") == 0) {
+            enable_gyro = true;
         }
     }
 
@@ -110,6 +118,7 @@ int main(int argc, char* argv[]) {
         LOG_ERROR("配置加载失败, 退出");
         return 1;
     }
+    if (enable_gyro) config.gyro_enabled = true;
     config.print();
 
     // ---- 创建管道 ----

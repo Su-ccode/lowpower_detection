@@ -21,12 +21,13 @@
 
 # 收集项目源文件 (排除 main.cpp)
 file(GLOB_RECURSE LPD_LIB_SOURCES ${PROJECT_SRC_DIR}/*.cpp)
-list(REMOVE_ITEM LPD_LIB_SOURCES "${PROJECT_SRC_DIR}/main.cpp")
+list(REMOVE_ITEM LPD_LIB_SOURCES "${PROJECT_SRC_DIR}/main.cpp" ${LPD_CONFIG_SOURCES} "${LPD_YAML_READER_SOURCE}")
 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
 
 # 公共链接库
 set(TEST_COMMON_LIBS
+    lpd_config
     ${FFMPEG_PATH}/lib/libavcodec.so
     ${FFMPEG_PATH}/lib/libavformat.so
     ${FFMPEG_PATH}/lib/libavutil.so
@@ -52,6 +53,10 @@ endmacro()
 # ================================================================
 # 模块测试
 # ================================================================
+add_executable(test_config test_config.cpp)
+target_link_libraries(test_config PRIVATE lpd_config)
+add_test(NAME config COMMAND test_config "${PROJECT_ROOT}/config")
+
 add_lpd_test(test_capture)
 add_lpd_test(test_encoder)
 add_lpd_test(test_inference)

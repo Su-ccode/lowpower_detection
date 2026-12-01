@@ -29,7 +29,7 @@ ALERT 支持双触发源：人体靠近 (NPU) **或** 车身晃动 (陀螺仪)�
           │  - Recorder::write(composite)              │
           │  - 检查: 全部通道无 close AND 无晃动 > 2s?  │
           └────────────┬─────────────────────────────┘
-                       │ shouldExitAlert() → exitAlert()
+                       │ 保持时间到期 → exitAlert()
                        ▼
           ┌──────────────────────────────────────────┐
           │  退出 ALERT                                │
@@ -41,7 +41,7 @@ ALERT 支持双触发源：人体靠近 (NPU) **或** 车身晃动 (陀螺仪)�
 ```
 
 **全局 ALERT 策略**: 任意通道有人靠近 **或** 陀螺仪检测到晃动 → 立即 ALERT。
-全部通道无人靠近 **且** 晃动停止，持续超过 `alert_hold_time_ms` 才退出 WATCH。
+全部通道无人靠近 **且** 晃动停止，持续达到 `alert_hold_time_ms` 后返回 WATCH。
 无冷却期 (WATCH→ALERT 零延迟)，2 秒防抖 (ALERT→WATCH)。
 
 ### ALERT 触发源
@@ -89,7 +89,8 @@ ALERT 支持双触发源：人体靠近 (NPU) **或** 车身晃动 (陀螺仪)�
 Pipeline::initialize(config)
   ├── CaptureManager::initialize()          # 创建 4 路采集器
   ├── InferenceEngine::initialize()         # 加载 RKNN 模型 (3 核各一份)
-  │     └── setResultCallback(onInferResult)  # 注册回调
+  │     ├── setResultCallback(onInferResult)  # 更新各通道最新画面和触发状态
+  │     └── setCycleCallback(onInferCycle)    # 本轮结果处理完后更新告警和录像
   ├── GyroReader::initialize(config)        # 扫描/校准/启停陀螺仪 (可选)
   ├── Recorder::initialize()               # 创建 clips/ 目录
   ├── StreamPusher::initialize()           # 读取 RTMP URL
@@ -102,15 +103,16 @@ Pipeline 不持有独立主循环线程。推理结果由 `InferenceEngine` 通�
 
 ```
 InferenceEngine::inferLoop() (独立线程)
-  │  处理帧 → InferResult
-  └→ Pipeline::onInferResult(result)
-       ├── 更新 latest_frames_[ch]
+  ├→ Pipeline::onInferResult(result) → 更新最新画面和靠近状态
+  └→ Pipeline::onInferCycle()
        ├── WATCH: 检查 any_close OR isShaking → enterAlert()
-       └── ALERT: composeGrid() → Recorder::write()
-                  → 检查 shouldExitAlert() → exitAlert()
+       └── ALERT: 有新画面时合成一次并调用 Recorder::write()
+                  → 用单调时钟检查保持时间 → exitAlert()
                         ├── StreamPusher::pushTask(mp4_path)
                         └── FileSender::sendFile(mp4_path)
 ```
+
+单次播放的文件到达 EOF 后，推理循环仍会检查告警保持时间，随后正常封尾录像。
 
 ## 统计
 

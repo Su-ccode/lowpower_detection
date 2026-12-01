@@ -60,6 +60,7 @@ public:
     void setAlertCallback(AlertCallback cb) { alert_cb_ = std::move(cb); }
     void setRecordFrameCallback(RecordFrameCallback cb) { record_cb_ = std::move(cb); }
     void setResultCallback(ResultCallback cb) { result_cb_ = std::move(cb); }
+    void setCycleCallback(std::function<void()> cb) { cycle_cb_ = std::move(cb); }
 
     /// 通知推理引擎当前是否为 ALERT 模式 (影响跳帧策略)
     /// - WATCH: 每帧从 buffer 取出，仅 1/watch_frame_skip 帧做 NPU 推理+回调，其余丢弃
@@ -116,6 +117,7 @@ private:
     AlertCallback alert_cb_;
     RecordFrameCallback record_cb_;
     ResultCallback result_cb_;
+    std::function<void()> cycle_cb_;
 };
 
 } // namespace lpd

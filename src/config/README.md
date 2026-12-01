@@ -1,120 +1,102 @@
-# `src/config/` — 配置模块
+# 配置模块
 
-全局配置单例，从 `.config` 文件加载所有参数。支持 4 种采集模式、3 核 NPU 并行推理、陀螺仪晃动检测等。
+[app_config_yaml.cpp](app_config_yaml.cpp) 将 YAML 读入 [AppConfig](app_config.h)。[app_config.cpp](app_config.cpp) 负责查找文件、补齐默认值和读取旧版 `.config`。配置加载成功后，采集、推理、录制和推流模块共享同一份配置。
 
-## 文件
+## 选择配置文件
 
-| 文件 | 说明 |
-|------|------|
-| [app_config.h](app_config.h) | 配置单例类 + 数据结构定义 (7 大类配置) |
-| [app_config.cpp](app_config.cpp) | `.config` 文件解析实现 (key=value 解析器) |
-
-## AppConfig 核心结构
-
-```
-AppConfig (单例)
- ├── CameraConfig[]              # 摄像头/文件配置 (0~15 路)
- │    ├── mode                  # CAMERA | FILE_MP4 | MIPI_CAMERA | USB_CAMERA
- │    ├── url                   # 采集源地址
- │    ├── width/height/fps      # 分辨率和帧率
- │    ├── codec                 # CAMERA 模式编码格式 (h264/h265)
- │    ├── pixel_format          # V4L2 模式像素格式 (nv12/yuyv/bgr24)
- │    ├── buffer_count          # V4L2 MMAP 缓冲区数量
- │    ├── mirror / rotation     # 镜像/旋转 (V4L2 模式)
- │    └── fallback_nodes        # MIPI 候选 /dev/videoX 列表
- │
- ├── model_path                 # .rknn 模型文件路径
- ├── img_size = 640             # 模型输入尺寸
- ├── conf_threshold = 0.4       # 检测置信度阈值
- ├── nms_threshold = 0.45       # NMS IoU 阈值
- │
- ├── watch_frame_skip = 10      # WATCH 模式跳帧数
- ├── alert_frame_skip = 1       # ALERT 模式跳帧数
- ├── proximity_area_ratio = 0.12 # 靠近判定面积阈值
- ├── alert_hold_time_ms = 2000  # ALERT→WATCH 防抖时间
- │
- ├── output_dir = "clips"       # 录像保存目录
- ├── output_fps = 25            # 录像帧率
- ├── output_width = 1280        # 合成输出宽度 (2×2 tile 640×540)
- ├── output_height = 1080       # 合成输出高度
- │
- ├── rtmp_url                   # RTMP 推流地址
- ├── rtsp_url                   # RTSP 推流地址 (可选)
- ├── stream_bitrate = 2000000   # 推流/录像码率
- ├── enable_rtmp = true         # 是否启用 RTMP 推流
- ├── enable_rtsp = false        # 是否启用 RTSP 推流
- │
- ├── enable_file_sender = false # 是否启用 TCP 文件传输
- ├── file_sender_port = 19100   # TCP 监听端口
- │
- ├── behavior_approach_speed_thresh = 0.002  # 靠近速度阈值
- │
- ├── gyro_enabled = false       # 是否启用陀螺仪
- ├── gyro_shake_threshold = 15.0 # 晃动角速度阈值 (°/s)
- ├── gyro_shake_confirm_ms = 200 # 晃动确认时间 (ms)
- ├── gyro_shake_quiet_ms = 2000  # 晃动停止确认时间 (ms)
- ├── gyro_device                # 手动指定设备路径 (空=自动扫描)
- ├── gyro_misc_device = "/dev/gyrosensor"
- ├── gyro_calib_sysfs = "/sys/class/sensor_class/gyro_calibration"
- │
- ├── npu_core_mask = 0          # NPU 核心: 0=auto (3核并行), 1~3=指定核心
- ├── headless = true            # 无头模式 (无 GUI 显示)
- └── frame_buffer_size = 4      # 每路缓存帧数
+```bash
+./script/run.sh -c config/board.yaml
+LPD_CONFIG=config/board.yaml ./script/run.sh
+./script/run.sh --mp4-one
+./script/run.sh --mp4
 ```
 
-## 采集模式 (CaptureMode)
+通过 `-c` 指定的文件优先。直接运行程序且未指定文件时，会查找 `LPD_CONFIG`、`config/default.yaml` 和 `default.yaml`，再查找同位置的旧版 `default.config`。程序也接受 `.yml` 扩展名。
 
-| 枚举值 | 配置字符串 | 实现类 | 说明 |
-|--------|-----------|--------|------|
-| `CAMERA` | `camera` / `rtsp` / `rtmp` | `StreamLoader` | RTSP/RTMP 编码流, MPP 硬解码 |
-| `FILE_MP4` | `file` / `mp4` / `file_mp4` | `FileReader` | 本地 MP4 文件, OpenCV 软解码 |
-| `MIPI_CAMERA` | `mipi` / `mipi_camera` | `LocalCameraReader` | MIPI 摄像头 V4L2 raw 帧 |
-| `USB_CAMERA` | `usb` / `usb_camera` | `LocalCameraReader` | USB 摄像头 V4L2 raw 帧 |
+配置里的相对路径以程序工作目录为准。`script/run.sh` 使用仓库根目录作为工作目录。模板中可删去不需要覆盖的值，保留至少一项 `cameras`。
 
-## 配置文件格式
+## 采集源
 
-参考项目根目录 [default.config](../../config/default.config)，`key=value` 格式：
+摄像头列表顺序决定通道号。`camera` 和 `file` 必须提供 `url`。`mipi` 和 `usb` 在未指定 `url` 时分别使用 `/dev/video44` 和 `/dev/video81`。
 
-```ini
-# 采集模式示例
-camera0_mode = file
-camera0_url = assets/videos/ch0.mp4
+| `mode` | `url` | 可选字段 |
+|---|---|---|
+| `camera` | RTSP 或 RTMP 地址 | `width`、`height`、`fps`、`codec`（`h264` 或 `h265`） |
+| `file` | 本地 MP4 路径 | `fps` |
+| `mipi`、`usb` | V4L2 节点 | `width`、`height`、`fps`、`pixel_format`、`buffer_count`、`set_format`、`mirror`、`rotation` |
+| `mipi` 节点回退 | 首选节点 | `mipi_fallback`、`fallback_nodes` |
 
-camera1_mode = mipi
-camera1_url = /dev/video44
-camera1_pixel_format = nv12
-camera1_mirror = true
+```yaml
+cameras:
+  - mode: file
+    url: video/test1.mp4
+  - mode: mipi
+    url: /dev/video44
+    width: 3840
+    height: 2160
+    pixel_format: nv12
+    mirror: true
+    rotation: 180
+    mipi_fallback: true
+    fallback_nodes: [/dev/video53, /dev/video62]
+  - mode: usb
+    url: /dev/video81
+    pixel_format: yuyv
 
-camera2_mode = usb
-camera2_url = /dev/video81
-camera2_pixel_format = yuyv
-
-# 模型
-model_path = models/person_detect.rknn
-img_size = 640
-
-# 策略
-watch_frame_skip = 10
-proximity_area_ratio = 0.12
-alert_hold_time_ms = 2000
-
-# 推流与文件传输
-enable_rtmp = true
-rtmp_url = rtmp://192.168.1.200/live/stream
-enable_file_sender = true
-file_sender_port = 19100
-
-# 陀螺仪
-gyro_enabled = true
-gyro_shake_threshold = 15.0
+streaming:
+  rtmp:
+    enabled: false
+file_sender:
+  enabled: true
+  port: 19100
 ```
 
-## 使用方式
+## 配置字段
 
-```cpp
-auto& config = AppConfig::getInstance();
-config.load("my.config");
-int n = config.cameraCount();       // 获取通道数
-float thresh = config.proximity_area_ratio;
-bool gyro_on = config.gyro_enabled;
+[默认模板](../../config/default.yaml)包含各个配置段。路径或 URL 值包含 `#` 时，请使用引号。
+
+| 配置段 | 字段 |
+|---|---|
+| `model` | `path`、`img_size`、`conf_threshold`、`nms_threshold` |
+| `detection` | `watch_frame_skip`、`alert_frame_skip`、`proximity_area_ratio`、`alert_hold_time_ms` |
+| `tracker` | `max_age`、`min_hits` |
+| `recording` | `output_dir`（录像归档到其下的 `YYYY-MM-DD` 目录）、`fps`、`width`、`height`、`frame_drop`（`drop_oldest` 或 `drop_newest`） |
+| `streaming` | `bitrate`、`rtmp.enabled`、`rtmp.url`、`rtsp.enabled`、`rtsp.url` |
+| `file_sender` | `enabled`、`port` |
+| `behavior` | `approach_speed_threshold` |
+| `gyro` | `enabled`、`device`、`misc_device`、`calib_sysfs`、`shake_threshold`、`shake_confirm_ms`、`shake_quiet_ms` |
+| `system` | `npu_core_mask`、`headless`、`frame_buffer_size` |
+
+旧配置的 `cameraN_*` 按通道合并成 `cameras` 中的一项。`model_path` 改为 `model.path`，`output_fps` 改为 `recording.fps`，`enable_rtmp` 改为 `streaming.rtmp.enabled`，`enable_file_sender` 改为 `file_sender.enabled`。其余字段参照上表和默认模板填写。迁移前可继续用 `-c board.config` 启动。
+
+文件输入支持 `fps: 0` 按源文件帧率播放，`loop: false` 播完后停止采集。`mp4_one.yaml` 启用了这两个设置，并将告警保持时间设为 4 秒，用于合并样片中短暂低于靠近阈值的画面。需要循环压测时可设置 `loop: true`。
+
+## 验证配置
+
+在 x86 Ubuntu/WSL 上运行配置测试时使用系统的 yaml-cpp 开发包。
+
+```bash
+sudo apt install libyaml-cpp-dev
+cmake -S . -B build-config -DBUILD_TESTS=ON
+cmake --build build-config --target test_config
+ctest --test-dir build-config -R '^config$' --output-on-failure
+./build-config/test/test_config -c config/board.yaml
 ```
+
+配置测试可以在开发机运行，无需连接摄像头或 NPU。
+
+## YAML 静态库
+
+AArch64 构建直接链接 `thirdparty/yaml-cpp/liblpd_yaml.a`。库包含 yaml-cpp 0.9.0 和 `yaml_reader.cpp`，由 GNU 10.5 的 AArch64 工具链构建。配置字段的映射仍由主工程编译。[上游发布页](https://github.com/jbeder/yaml-cpp/releases/tag/yaml-cpp-0.9.0)
+
+需要更新 yaml-cpp、修改 `yaml_reader` 接口或切换到不同 C++ 运行库时，用对应工具链和解压后的上游源码重新生成库。
+
+```bash
+cmake -S script/yaml-cpp -B build-yaml -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+  -DCMAKE_CXX_COMPILER=/path/to/aarch64-linux-gnu-g++ \
+  -DYAML_CPP_SOURCE_DIR=/path/to/yaml-cpp-0.9.0
+cmake --build build-yaml --parallel
+```
+
+可用 `-DLPD_YAML_LIBRARY=/absolute/path/liblpd_yaml.a` 为主工程指定替换库。

@@ -189,8 +189,9 @@ Ctrl+C → Pipeline::stop()
 
 ### 配置
 
-```ini
-# config/default.config
-enable_file_sender = true    # 启用 TCP 文件传输
-file_sender_port = 19100     # 监听端口
+```yaml
+# config/default.yaml
+file_sender:
+  enabled: true
+  port: 19100
 ```

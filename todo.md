@@ -43,7 +43,7 @@ main.cpp
 
 | 模块 | 目录 | 关键类 | 线程 | 职责 |
 |------|------|--------|------|------|
-| 配置 | `src/config` | `AppConfig` | — | 解析 `.config`，全局只读单例 |
+| 配置 | `src/config` | `AppConfig` | — | 解析 YAML，全局只读单例 |
 | 采集 | `src/capture` | `CaptureManager`、`StreamLoader`、`FileReader`、`LocalCameraReader` | N | 4 路取流 / 解码 → `ChannelFrame` |
 | 推理 | `src/inference` | `InferenceEngine`、`RknnDetector`、`Tracker` | 1 调度 + 线程池 | 多 NPU 并行检测 → 目标跟踪 |
 | 分析 | `src/analysis` | `ProximityMonitor`、`BehaviorAnalyzer` | 推理线程内 | 靠近度判断 + 6 类行为分类 |
@@ -61,7 +61,7 @@ main.cpp
 | 推理 ↔ 管道 | `InferenceEngine::ResultCallback` 回调 | 推理线程回调 `Pipeline::onInferResult` |
 | 管道 ↔ 录像 | `Recorder` 异步编码队列 `FrameBuffer<EncodeTask>` | 管道 `push` 合成帧，编码线程独立消费 |
 | 管道 ↔ 推流 | `FrameBuffer<StreamTask>`（传文件路径） | 管道 `pushTask` 路径，推流线程 `wait_and_pop` |
-| 配置 ↔ 所有模块 | `AppConfig` 全局单例 | 构造时从 `.config` 文件加载，只读访问 |
+| 配置 ↔ 所有模块 | `AppConfig` 全局单例 | 构造时从 YAML 文件加载，只读访问 |
 
 **设计原则**
 
@@ -81,19 +81,18 @@ low_power_detection/
 ├── CMakeLists.txt                     # 构建配置
 │
 ├── script/                            # 构建 / 运行脚本
-│   ├── build.sh / build_rk3588.sh     # 构建脚本
 │   └── run.sh / run_mp4.sh            # 运行脚本
 │
 ├── config/                            # ===== 配置文件目录 =====
-│   ├── default.config                 # 默认配置 (支持 camera/file/mipi/usb 四模式)
-│   ├── mp4.config                     # MP4 文件输入示例配置
-│   └── mp4_one.config                 # 单路 MP4 测试配置
+│   ├── default.yaml                 # 默认配置 (支持 camera/file/mipi/usb 四模式)
+│   ├── mp4.yaml                     # MP4 文件输入示例配置
+│   └── mp4_one.yaml                 # 单路 MP4 测试配置
 │
 ├── src/                               # ===== 所有源码 =====
 │   ├── main.cpp                       # 程序入口
 │   ├── config/
 │   │   ├── app_config.h               # ★ CaptureMode: CAMERA/FILE_MP4/MIPI_CAMERA/USB_CAMERA
-│   │   └── app_config.cpp             # .config 解析 (含 tracker/gyro/file_sender/V4L2 字段)
+│   │   └── app_config.cpp             # 配置加载与默认值
 │   │
 │   ├── capture/                       # 采集模块 — 四种采集方式
 │   │   ├── stream_loader.h/.cpp       # CAMERA 模式: FFmpeg + MPP 硬解码 (RTSP/RTMP)
@@ -153,24 +152,21 @@ low_power_detection/
 
 | 配置值 | 实现类 | 输入源 | 解码方式 |
 |--------|--------|--------|----------|
-| `camera{N}_mode = camera` | `StreamLoader` | RTSP / RTMP 编码流 | FFmpeg 解封装 + MPP 硬解码 |
-| `camera{N}_mode = file` | `FileReader` | 本地 MP4 文件 | OpenCV `VideoCapture` 读取 |
-| `camera{N}_mode = mipi` | `LocalCameraReader` | MIPI 摄像头（V4L2） | V4L2 MMAP 出队 + RGA 格式转换 |
-| `camera{N}_mode = usb` | `LocalCameraReader` | USB 摄像头（V4L2） | V4L2 MMAP 出队 + RGA 格式转换 |
+| `mode: camera` | `StreamLoader` | RTSP / RTMP 编码流 | FFmpeg 解封装 + MPP 硬解码 |
+| `mode: file` | `FileReader` | 本地 MP4 文件 | OpenCV `VideoCapture` 读取 |
+| `mode: mipi` | `LocalCameraReader` | MIPI 摄像头（V4L2） | V4L2 MMAP 出队 + RGA 格式转换 |
+| `mode: usb` | `LocalCameraReader` | USB 摄像头（V4L2） | V4L2 MMAP 出队 + RGA 格式转换 |
 
 > 四种模式输出统一为 `ChannelFrame` → `FrameBuffer`，下游推理模块无需感知差异。
 
 **FILE 模式配置示例（4 路 MP4 文件仿真）**
 
-```ini
-camera0_mode = file
-camera0_url = assets/videos/channel0.mp4
-camera1_mode = file
-camera1_url = assets/videos/channel1.mp4
-camera2_mode = file
-camera2_url = assets/videos/channel2.mp4
-camera3_mode = file
-camera3_url = assets/videos/channel3.mp4
+```yaml
+cameras:
+  - {mode: file, url: video/test1.mp4}
+  - {mode: file, url: video/test2.mp4}
+  - {mode: file, url: video/test3.mp4}
+  - {mode: file, url: video/test4.mp4}
 ```
 
 ---
@@ -585,80 +581,7 @@ private:
 
 ## 5. 配置文件格式
 
-配置文件位于 `config/` 目录下（`default.config`、`mp4.config`、`mp4_one.config`）。
-
-```ini
-# ==================== 低功耗检测配置文件 ====================
-# 注释以 # 开头, 空行忽略, key=value 格式
-
-# ---- 摄像头 (支持 camera0 ~ camera15) ----
-# 采集模式:
-#   camera  - RTSP/RTMP 编码流 (StreamLoader)
-#   file    - 本地 MP4 视频文件 (FileReader)
-#   mipi    - MIPI 摄像头 V4L2 raw 帧 (LocalCameraReader)
-#   usb     - USB 摄像头 V4L2 raw 帧 (LocalCameraReader)
-
-camera0_mode = camera
-camera0_url = rtsp://admin:password@192.168.1.100:554/Streaming/Channels/101
-camera0_width = 1920
-camera0_height = 1080
-camera0_fps = 25
-camera0_codec = h264
-
-# ---- V4L2 MIPI/USB 额外配置 ----
-# camera{N}_pixel_format = nv12    # nv12 / yuyv / bgr24
-# camera{N}_buffer_count = 4       # V4L2 MMAP 缓冲区数量
-# camera{N}_set_format = true      # 是否主动 VIDIOC_S_FMT
-# camera{N}_mirror = false         # 是否镜像
-# camera{N}_rotation = 0           # 0 / 90 / 180 / 270
-# camera{N}_mipi_fallback = false  # MIPI 节点失败后尝试候选节点
-# camera{N}_fallback_nodes = /dev/video44,/dev/video53
-
-# ---- 模型 ----
-model_path = models/person_detect.rknn
-img_size = 640
-conf_threshold = 0.4
-nms_threshold = 0.45
-
-# ---- 双模式策略 ----
-watch_frame_skip = 10
-alert_frame_skip = 5               # 默认 5 (非 1), ALERT 下可跳帧省算力
-proximity_area_ratio = 0.12
-alert_hold_time_ms = 2000
-
-# ---- 跟踪器参数 ----
-tracker_max_age = 5
-tracker_min_hits = 2
-
-# ---- 录像 ----
-output_dir = clips
-output_fps = 25
-output_width = 1280
-output_height = 1080               # 2×2 合成高度 (非 720)
-
-# ---- 推流 ----
-enable_rtmp = true
-rtmp_url = rtmp://192.168.1.200/live/stream
-stream_bitrate = 2000000
-
-# ---- TCP 文件传输 ----
-enable_file_sender = false
-file_sender_port = 19100
-
-# ---- 行为分析 ----
-behavior_approach_speed_thresh = 0.002
-
-# ---- 六轴传感器 (陀螺仪晃动检测) ----
-gyro_enabled = false
-gyro_shake_threshold = 15.0
-gyro_shake_confirm_ms = 200
-gyro_shake_quiet_ms = 2000
-
-# ---- 系统 ----
-npu_core_mask = 0
-headless = true
-frame_buffer_size = 4
-```
+`config/` 提供 [默认配置](config/default.yaml)、[四路 MP4](config/mp4.yaml) 和[单路 MP4](config/mp4_one.yaml) 模板。摄像头按 `cameras` 列表顺序编号。模型、检测、录像、推流及其他字段见[配置字段说明](src/config/README.md)。
 
 ---
 
@@ -677,7 +600,7 @@ frame_buffer_size = 4
 - [x] 1.9 实现 `capture/file_reader.h/.cpp`（MP4 文件采集器）
 - [x] 1.10 实现 `pipeline/pipeline.cpp`（完整 WATCH/ALERT 状态机）
 - [x] 1.11 所有模块头文件接口定义完成
-- [x] 1.12 编写 `default.config`（含 camera/file 双模式示例）
+- [x] 1.12 编写 `default.yaml`（含 camera/file 双模式示例）
 
 ### Phase 2：采集解码模块 ✅ 已完成（2026-07-26）
 
@@ -807,7 +730,7 @@ int buf_size = (cam_cfg.fps > 0) ? cam_cfg.fps : 30;  // 用 fps 而非 config.f
 
 | Python 模块/文件 | C++ 对应 | 说明 |
 |------------------|----------|------|
-| `config.py` | `src/config/app_config.h/cpp` | 读取 `.config`，支持 CaptureMode |
+| `config.py` | `src/config/app_config.h/cpp` | 读取 YAML，支持 CaptureMode |
 | `video_pipeline.py:SmartPipeline` | `src/pipeline/pipeline.h/cpp` | 状态机（✅ 已实现） |
 | `modules/detector.py:PersonDetector` | `src/inference/rknn_detector.h/cpp` | 检测 → RKNN NPU 推理 |
 | `modules/detector.py:Track` | `src/utils/types.h:Track` | 跟踪数据结构 |
@@ -840,7 +763,7 @@ int buf_size = (cam_cfg.fps > 0) ? cam_cfg.fps : 30;  // 用 fps 而非 config.f
 | 编码 | MPP 硬件编码 | RK3588 硬编 H264 推流 |
 | 帧队列 | 有界阻塞队列 | 防止内存膨胀，天然背压 |
 | 线程模型 | 采集多线程 + 推理并行 + 编码/推流各独立线程 | 简单可控，后续可按需拆分 |
-| 配置 | `.config` 文件 + 单例 | 无需重新编译即可改配置 |
+| 配置 | YAML 文件 + 单例 | 无需重新编译即可改配置 |
 | 录像格式 | MP4（MPP H.264 硬编码 + FFmpeg mux） | 硬件编码低延迟，异步编码队列不阻塞推理 |
 | 推流协议 | RTMP（FFmpeg mux + MPP 编码） | 兼容主流流媒体服务器 |
 
@@ -874,7 +797,7 @@ int buf_size = (cam_cfg.fps > 0) ? cam_cfg.fps : 30;  // 用 fps 而非 config.f
 
 | 脚本 | 用途 |
 |------|------|
-| `script/build.sh` / `script/build_rk3588.sh` | 板端 / 交叉编译构建 |
+| 根目录 `build.sh` | WSL 交叉构建并生成板端发布目录 |
 | `script/run.sh` | 启动实时流或本地摄像头（`--usb` 等参数生成配置） |
 | `script/run_mp4.sh` | 4 路 MP4 文件仿真运行 |
 

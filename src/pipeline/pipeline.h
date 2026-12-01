@@ -25,6 +25,7 @@
 #include <thread>
 #include <atomic>
 #include <array>
+#include <chrono>
 #include <cstdint>
 
 namespace lpd {
@@ -60,15 +61,13 @@ public:
 private:
     /// 接收推理结果回调
     void onInferResult(const InferResult& result);
+    void onInferCycle();
 
     /// 进入 ALERT
     void enterAlert();
 
     /// 退出 ALERT
     void exitAlert();
-
-    /// 检查是否应退出 ALERT (所有通道无 close 超过 hold_time)
-    bool shouldExitAlert();
 
     /// 2×2 合成: 4 路 640×640 → RGA 缩放拼接 → 1280×1080
     cv::Mat composeGrid();
@@ -87,7 +86,9 @@ private:
 
     // 全局状态
     PipelineState state_ = PipelineState::WATCH;
-    int64_t last_close_time_ms_ = 0;
+    std::chrono::steady_clock::time_point last_trigger_time_;
+    bool close_detected_ = false;
+    bool frames_updated_ = false;
     int alert_count_ = 0;
     std::vector<std::string> alert_files_;  // 已生成的录像文件列表
 
@@ -101,7 +102,7 @@ private:
     int close_frame_count_ = 0;
     float max_area_ratio_ = 0.0f;
 
-    bool running_ = false;
+    std::atomic<bool> running_{false};
     int channel_count_ = 0;
 };
 

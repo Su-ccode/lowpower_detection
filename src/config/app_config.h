@@ -2,7 +2,7 @@
  * @file app_config.h
  * @brief 全局配置单例
  *
- * 支持从 .config 文件加载 key=value 格式的配置项。
+ * 支持 YAML 配置和旧版 .config 文件。
  * C++11 Magic Static 保证线程安全初始化。
  *
  * 采集模式:
@@ -15,6 +15,7 @@
 #ifndef LOW_POWER_APP_CONFIG_H
 #define LOW_POWER_APP_CONFIG_H
 
+#include <iosfwd>
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -42,7 +43,7 @@ public:
     // ================================================================
     struct CameraConfig {
         std::string name;                         // 标识名 (camera0, camera1, ...)
-        CaptureMode mode = CaptureMode::CAMERA;  // 采集模式
+        CaptureMode mode = CaptureMode::CAMERA;   // 采集模式
         std::string url;                          // CAMERA: RTSP/RTMP 编码流
                                                   // FILE:   MP4 文件路径
                                                   // V4L2:   /dev/videoX 设备节点
@@ -50,10 +51,11 @@ public:
         int height = 0;
         int fps = 25;
         std::string codec = "h264";               // CAMERA 模式用: h264 / h265
+        bool loop = true;                         // FILE 模式下是否循环播放
 
         // V4L2 MIPI/USB 摄像头配置
         std::string pixel_format = "nv12";        // nv12 / yuyv / bgr24
-        int buffer_count = 4;                      // V4L2 MMAP 缓冲区数量
+        int buffer_count = 5;                      // V4L2 MMAP 缓冲区数量
         bool set_format = true;                    // 是否主动 VIDIOC_S_FMT
         bool mirror = false;                       // 是否镜像
         int rotation = 0;                          // 0 / 90 / 180 / 270
@@ -73,9 +75,8 @@ public:
 
     // 若 config_path 为空，按以下顺序查找:
     //   1. 环境变量 LPD_CONFIG
-    //   2. ./config/default.config
-    //   3. ./default.config
-    //   4. 返回 false
+    //   2. ./config/default.yaml 或 ./default.yaml
+    //   3. ./config/default.config 或 ./default.config（旧版）
     bool loadFromDefault();
 
     // 打印当前所有配置 (DEBUG 用)
@@ -170,9 +171,10 @@ private:
 
     void parseLine(const std::string& line);
     void setValue(const std::string& key, const std::string& value);
-    void applyDefaults();
+    void applyDefaults(bool legacy);
 
     bool loadFromFile(const std::string& path);
+    bool loadYaml(std::istream& file, const std::string& path);
 
     std::string trim(const std::string& s);
     bool parseBool(const std::string& s, bool default_val = false);

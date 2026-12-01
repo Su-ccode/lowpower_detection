@@ -1,0 +1,27 @@
+# 四路 MP4，路径相对于程序工作目录。
+cameras:
+  - mode: file
+    url: video/test1.mp4
+  - mode: file
+    url: video/test2.mp4
+  - mode: file
+    url: video/test3.mp4
+  - mode: file
+    url: video/test4.mp4
+
+model:
+  path: models/person_detect.rknn
+
+detection:
+  watch_frame_skip: 10
+  alert_frame_skip: 1
+  proximity_area_ratio: 0.12
+  alert_hold_time_ms: 2000
+
+recording:
+  output_dir: clips
+
+streaming:
+  rtmp:
+    enabled: false
+    url: "rtmp://192.168.1.200/live/stream"
