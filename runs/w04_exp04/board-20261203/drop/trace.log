@@ -1,0 +1,75 @@
+empty_scene=5
+outside_zone=0
+injected_drop=62
+inference_failed=0
+[2026-12-03 15:03:37.320][INFO ][T:533440][pipeline/pipeline.cpp:266] [ParkingEvent] frame=1 time_ms=83 idle→observing reason=entered_zone
+[2026-12-03 15:03:37.346][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=2 reason=injected_drop
+[2026-12-03 15:03:37.598][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=5 reason=injected_drop
+[2026-12-03 15:03:37.850][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=8 reason=injected_drop
+[2026-12-03 15:03:38.097][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=11 reason=injected_drop
+[2026-12-03 15:03:38.341][INFO ][T:533440][pipeline/pipeline.cpp:266] [ParkingEvent] frame=13 time_ms=1083 observing→triggered reason=dwell_reached
+[2026-12-03 15:03:38.341][INFO ][T:533440][recording/event_recorder.cpp:82] [ParkingEvent] recording frame=13 track=1 begin_ms=1083 end_ms=6083 event_id=event-1796281418341412-243881-1 channel=0
+[2026-12-03 15:03:38.352][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=14 reason=injected_drop
+[2026-12-03 15:03:38.600][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=17 reason=injected_drop
+[2026-12-03 15:03:38.854][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=20 reason=injected_drop
+[2026-12-03 15:03:39.104][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=23 reason=injected_drop
+[2026-12-03 15:03:39.356][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=26 reason=injected_drop
+[2026-12-03 15:03:39.605][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=29 reason=injected_drop
+[2026-12-03 15:03:39.860][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=32 reason=injected_drop
+[2026-12-03 15:03:40.110][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=35 reason=injected_drop
+[2026-12-03 15:03:40.358][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=38 reason=injected_drop
+[2026-12-03 15:03:40.613][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=41 reason=injected_drop
+[2026-12-03 15:03:40.863][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=44 reason=injected_drop
+[2026-12-03 15:03:41.117][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=47 reason=injected_drop
+[2026-12-03 15:03:41.367][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=50 reason=injected_drop
+[2026-12-03 15:03:41.618][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=53 reason=injected_drop
+[2026-12-03 15:03:41.868][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=56 reason=injected_drop
+[2026-12-03 15:03:42.122][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=59 reason=injected_drop
+[2026-12-03 15:03:42.372][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=62 reason=injected_drop
+[2026-12-03 15:03:42.626][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=65 reason=injected_drop
+[2026-12-03 15:03:42.877][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=68 reason=injected_drop
+[2026-12-03 15:03:43.128][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=71 reason=injected_drop
+[2026-12-03 15:03:43.293][INFO ][T:441728][recording/event_recorder.cpp:123] [ParkingEvent] recording window ended time_ms=6083 event_id=event-1796281418341412-243881-1
+[2026-12-03 15:03:43.293][INFO ][T:670208][recording/recorder.cpp:271] [Recorder] 编码线程退出 (已编码 60 帧)
+[2026-12-03 15:03:43.378][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=74 reason=injected_drop
+[2026-12-03 15:03:43.478][INFO ][T:441728][recording/event_recorder.cpp:214] [EventRecorder] event_id=event-1796281418341412-243881-1 status=READY reason=window_end packets=60 queue_capacity=30 queue_peak=1 queue_dropped=0 manifest=/workspace/projects/w04-exp04-build.Ma7rur/w04-exp04.KIhirF/drop/clips/events/event-1796281418341412-243881-1.json
+[2026-12-03 15:03:43.629][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=77 reason=injected_drop
+[2026-12-03 15:03:43.882][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=80 reason=injected_drop
+[2026-12-03 15:03:44.131][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=83 reason=injected_drop
+[2026-12-03 15:03:44.383][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=86 reason=injected_drop
+[2026-12-03 15:03:44.632][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=89 reason=injected_drop
+[2026-12-03 15:03:44.881][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=92 reason=injected_drop
+[2026-12-03 15:03:45.131][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=95 reason=injected_drop
+[2026-12-03 15:03:45.380][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=98 reason=injected_drop
+[2026-12-03 15:03:45.634][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=101 reason=injected_drop
+[2026-12-03 15:03:45.886][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=104 reason=injected_drop
+[2026-12-03 15:03:46.136][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=107 reason=injected_drop
+[2026-12-03 15:03:46.385][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=110 reason=injected_drop
+[2026-12-03 15:03:46.638][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=113 reason=injected_drop
+[2026-12-03 15:03:46.887][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=116 reason=injected_drop
+[2026-12-03 15:03:47.139][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=119 reason=injected_drop
+[2026-12-03 15:03:47.392][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=122 reason=injected_drop
+[2026-12-03 15:03:47.645][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=125 reason=injected_drop
+[2026-12-03 15:03:47.894][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=128 reason=injected_drop
+[2026-12-03 15:03:48.147][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=131 reason=injected_drop
+[2026-12-03 15:03:48.401][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=134 reason=injected_drop
+[2026-12-03 15:03:48.653][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=137 reason=injected_drop
+[2026-12-03 15:03:48.902][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=140 reason=injected_drop
+[2026-12-03 15:03:49.156][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=143 reason=injected_drop
+[2026-12-03 15:03:49.404][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=146 reason=injected_drop
+[2026-12-03 15:03:49.659][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=149 reason=injected_drop
+[2026-12-03 15:03:49.911][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=152 reason=injected_drop
+[2026-12-03 15:03:50.158][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=155 reason=injected_drop
+[2026-12-03 15:03:50.409][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=158 reason=injected_drop
+[2026-12-03 15:03:50.660][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=161 reason=injected_drop
+[2026-12-03 15:03:50.914][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=164 reason=injected_drop
+[2026-12-03 15:03:51.167][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=167 reason=injected_drop
+[2026-12-03 15:03:51.419][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=170 reason=injected_drop
+[2026-12-03 15:03:51.669][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=173 reason=injected_drop
+[2026-12-03 15:03:51.922][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=176 reason=injected_drop
+[2026-12-03 15:03:52.170][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=179 reason=injected_drop
+[2026-12-03 15:03:52.422][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=182 reason=injected_drop
+[2026-12-03 15:03:52.671][INFO ][T:987584][capture/file_reader.cpp:93] [FileReader] ch0 文件播完, 停止 (decoded_frames=186)
+[2026-12-03 15:03:52.672][INFO ][T:533440][inference/inference_engine.cpp:186] [Detection] frame=185 reason=injected_drop
+[2026-12-03 15:03:52.908][INFO ][T:254304][pipeline/pipeline.cpp:175]   Alert count: 1
+[2026-12-03 15:03:52.909][INFO ][T:254304][src/main.cpp:158] 系统已正常退出

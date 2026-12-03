@@ -162,6 +162,10 @@ bool AppConfig::loadYaml(std::istream& file, const std::string& path) {
         auto recording = root.section("recording");
         recording.read("output_dir", output_dir);
         recording.read("fps", output_fps);
+        const auto queue_capacity = recording.read("queue_capacity", recording_queue_capacity);
+        if (recording_queue_capacity <= 0) {
+            throw queue_capacity.error("recording.queue_capacity 应为正数");
+        }
         recording.read("width", output_width);
         recording.read("height", output_height);
         std::string frame_drop = "drop_oldest";

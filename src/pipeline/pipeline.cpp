@@ -18,16 +18,6 @@
 #include <utility>
 
 namespace lpd {
-namespace {
-
-// 返回实时驻车观测与录像截止时间共用的单调时钟读数。
-int64_t monotonicMs() {
-    using namespace std::chrono;
-    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
-}
-
-} // namespace
-
 Pipeline::Pipeline() = default;
 
 Pipeline::~Pipeline() {
@@ -103,6 +93,13 @@ bool Pipeline::initialize(const AppConfig& config) {
         return false;
     }
     LOG_INFO("  [OK] Recorder");
+    if (parking_event_) {
+        event_recorder_ = std::make_unique<EventRecorder>(config, *recorder_, use_media_clock_,
+            [this](const std::string& path) { publishRecording(path); });
+        capture_->setRecordingSource(
+            [this](const ChannelFrame& frame) { event_recorder_->pushFrame(frame); },
+            [this] { event_recorder_->endSource(); });
+    }
 
     // 5. 推流模块
     stream_pusher_ = std::make_unique<StreamPusher>();
@@ -130,6 +127,7 @@ void Pipeline::start() {
     running_ = true;
     StatsCollector::instance().enterWatch();  // 初始状态为 WATCH
     stream_pusher_->start();
+    if (event_recorder_) event_recorder_->start();
     capture_->startAll();
     inference_->start(capture_.get());
     if (gyro_reader_) gyro_reader_->start();
@@ -144,8 +142,13 @@ void Pipeline::stop() {
     // 停采集和推理后再收尾，避免在途回调开启或写入另一段录像。
     if (capture_)       capture_->stopAll();
     if (inference_)     inference_->stop();
-    if (state_ == PipelineState::ALERT) exitAlert();
-    parking_recording_end_ms_.reset();
+    if (event_recorder_) {
+        event_recorder_->stop();
+        if (state_ == PipelineState::ALERT) setAlertState(false);
+        parking_alert_end_ms_.reset();
+    } else if (state_ == PipelineState::ALERT) {
+        exitAlert();
+    }
 
     // 4. 停陀螺仪
     if (gyro_reader_)   gyro_reader_->stop();
@@ -205,8 +208,8 @@ void Pipeline::onInferResult(const InferResult& result) {
     // 驻车模式把当前观测直接交给状态机。文件观测须携带源时间。
     if (parking_event_) {
         if (result.parking_frame && (!use_media_clock_ || result.media_time_ms)) {
-            const int64_t time_ms = use_media_clock_ ? *result.media_time_ms : monotonicMs();
-            onParkingFrame(*result.parking_frame, time_ms, !result.frame.empty());
+            const int64_t time_ms = use_media_clock_ ? *result.media_time_ms : result.parking_frame->capture_monotonic_ms;
+            onParkingFrame(*result.parking_frame, time_ms, ch);
         }
         return;
     }
@@ -217,9 +220,9 @@ void Pipeline::onInferResult(const InferResult& result) {
 void Pipeline::onInferCycle() {
     if (!running_) return;
     const bool updated = std::exchange(frames_updated_, false);
-    // 实时输入断帧时，已有录像仍按单调时钟到期。文件模式由后续画面推进。
+    // 实时断帧时，推理策略可按时恢复。录像到期由录像线程独立处理。
     if (parking_event_) {
-        if (!use_media_clock_) finishParkingRecording(monotonicMs());
+        if (!use_media_clock_) finishParkingAlert(captureClockMs());
         return;
     }
     const bool close = std::exchange(close_detected_, false);
@@ -253,9 +256,8 @@ void Pipeline::onInferCycle() {
     }
 }
 
-void Pipeline::onParkingFrame(const ParkingFrame& frame, int64_t time_ms, bool frame_updated) {
-    // 先处理窗口结束，再判断当前帧。边界帧属于后续时间窗口。
-    finishParkingRecording(time_ms);
+void Pipeline::onParkingFrame(const ParkingFrame& frame, int64_t time_ms, int channel) {
+    finishParkingAlert(time_ms);
     const auto result = parking_event_->observe(config_.parking_event.parked, time_ms, frame);
     const auto frame_index = static_cast<long long>(frame.index);
     const auto timestamp = static_cast<long long>(time_ms);
@@ -269,25 +271,24 @@ void Pipeline::onParkingFrame(const ParkingFrame& frame, int64_t time_ms, bool f
                   frame_index, timestamp, parkingStateName(result.after), result.reason);
     }
     if (result.recording) {
-        const auto& clip = *result.recording;
-        LOG_INFO("[ParkingEvent] recording frame=%lld track=%d begin_ms=%lld end_ms=%lld",
-                 frame_index, clip.track_id, static_cast<long long>(clip.begin_ms),
-                 static_cast<long long>(clip.end_ms));
-        parking_recording_end_ms_ = clip.end_ms;
-        enterAlert();
-    }
-    // 录制区间内的画面继续入队，文件回放用媒体时间写入录像 PTS。
-    if (parking_recording_end_ms_ && frame_updated && recorder_->isRecording()) {
-        const auto media_time_ms = use_media_clock_ ? std::optional<int64_t>{time_ms} : std::nullopt;
-        recorder_->write(composeGrid(), media_time_ms);
+        parking_alert_end_ms_ = result.recording->end_ms;
+        ++alert_count_;
+        setAlertState(true);
+        event_recorder_->submit(channel, *result.recording);
     }
 }
 
-void Pipeline::finishParkingRecording(int64_t time_ms) {
-    if (!parking_recording_end_ms_ || time_ms < *parking_recording_end_ms_) return;
-    LOG_INFO("[ParkingEvent] recording window ended time_ms=%lld", static_cast<long long>(time_ms));
-    parking_recording_end_ms_.reset();
-    exitAlert();
+void Pipeline::finishParkingAlert(int64_t time_ms) {
+    if (!parking_alert_end_ms_ || time_ms < *parking_alert_end_ms_) return;
+    parking_alert_end_ms_.reset();
+    setAlertState(false);
+}
+
+void Pipeline::setAlertState(bool alert) {
+    state_ = alert ? PipelineState::ALERT : PipelineState::WATCH;
+    if (inference_) inference_->setAlertMode(alert);
+    if (alert) StatsCollector::instance().enterAlert();
+    else StatsCollector::instance().enterWatch();
 }
 
 // ================================================================
@@ -295,12 +296,8 @@ void Pipeline::finishParkingRecording(int64_t time_ms) {
 // ================================================================
 
 void Pipeline::enterAlert() {
-    state_ = PipelineState::ALERT;
+    setAlertState(true);
     alert_count_++;
-
-    // 通知推理引擎切换到 ALERT 跳帧策略
-    if (inference_) inference_->setAlertMode(true);
-    StatsCollector::instance().enterAlert();
 
     LOG_INFO("========================================");
     LOG_INFO("WATCH → ALERT (第 %d 次触发)", alert_count_);
@@ -311,23 +308,15 @@ void Pipeline::enterAlert() {
 }
 
 void Pipeline::exitAlert() {
-    state_ = PipelineState::WATCH;
-
-    // 通知推理引擎切换回 WATCH 跳帧策略
-    if (inference_) inference_->setAlertMode(false);
-    StatsCollector::instance().enterWatch();
-
-    std::string saved_path = recorder_->stop();
-
-    // 记录生成的录像文件 (供测试查询)
-    if (!saved_path.empty()) {
-        alert_files_.push_back(saved_path);
-    }
-
-    LOG_INFO("========================================");
+    setAlertState(false);
+    const std::string saved_path = recorder_->stop();
     LOG_INFO("ALERT → WATCH");
-    if (!saved_path.empty()) LOG_INFO("录像已保存: %s", saved_path.c_str());
-    LOG_INFO("========================================");
+    if (!saved_path.empty()) publishRecording(saved_path);
+}
+
+void Pipeline::publishRecording(const std::string& saved_path) {
+    alert_files_.push_back(saved_path);
+    LOG_INFO("录像已保存: %s", saved_path.c_str());
 
     // 提交推流任务
     if (!saved_path.empty() && config_.enable_rtmp) {

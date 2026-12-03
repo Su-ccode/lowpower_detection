@@ -17,6 +17,7 @@
 #include "capture/capture_manager.h"
 #include "inference/inference_engine.h"
 #include "recording/recorder.h"
+#include "recording/event_recorder.h"
 #include "streaming/stream_pusher.h"
 #include "streaming/file_sender.h"
 #include "sensors/gyro_reader.h"
@@ -67,12 +68,17 @@ private:
     // 在一批推理回调结束后结算告警保持期。实时输入的录像到期也在这里检查。
     void onInferCycle();
 
-    // 用本帧观测推进驻车事件，并按当前时间轴处理录像窗口。
-    // frame_updated 表示本次回调已提供可供录像使用的画面。
-    void onParkingFrame(const ParkingFrame& frame, int64_t time_ms, bool frame_updated);
+    // 用本帧观测推进驻车事件，向录像线程提交已触发的窗口。
+    void onParkingFrame(const ParkingFrame& frame, int64_t time_ms, int channel);
 
-    // 到达录像窗口右端时停止录制。time_ms 与录像请求使用同一时间轴。
-    void finishParkingRecording(int64_t time_ms);
+    // 根据驻车窗口切换推理采样模式。录像线程独立读取采集帧。
+    void finishParkingAlert(int64_t time_ms);
+
+    // 更新告警状态、推理采样策略和性能统计。
+    void setAlertState(bool alert);
+
+    // 将已封装文件交给统计、推流和文件发送。每种录像模式只有一个调用线程。
+    void publishRecording(const std::string& path);
 
     /// 进入 ALERT
     void enterAlert();
@@ -92,6 +98,7 @@ private:
     std::unique_ptr<InferenceEngine> inference_;
     std::unique_ptr<GyroReader> gyro_reader_;
     std::unique_ptr<Recorder> recorder_;
+    std::unique_ptr<EventRecorder> event_recorder_;
     std::unique_ptr<StreamPusher> stream_pusher_;
     std::unique_ptr<FileSender> file_sender_;
 
@@ -103,8 +110,8 @@ private:
     // 仅记录当前推理周期收到的媒体时间，空闲周期保留原告警时刻。
     std::optional<int64_t> cycle_media_time_ms_;
     std::optional<ParkingEvent> parking_event_;
-    // 活跃驻车录像窗口的右端点。事件布防状态由 parking_event_ 独立管理。
-    std::optional<int64_t> parking_recording_end_ms_;
+    // 驻车告警用该窗口选择推理采样策略。录像分支管理文件。
+    std::optional<int64_t> parking_alert_end_ms_;
     bool close_detected_ = false;
     bool frames_updated_ = false;
     int alert_count_ = 0;

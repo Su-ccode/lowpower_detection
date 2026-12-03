@@ -1,0 +1,11 @@
+empty_scene=1
+outside_zone=0
+injected_drop=0
+inference_failed=0
+[2026-12-03 15:04:09.638][INFO ][T:336704][pipeline/pipeline.cpp:266] [ParkingEvent] frame=1 time_ms=83 idle→observing reason=entered_zone
+[2026-12-03 15:04:10.659][INFO ][T:336704][pipeline/pipeline.cpp:266] [ParkingEvent] frame=13 time_ms=1083 observing→triggered reason=dwell_reached
+[2026-12-03 15:04:10.659][INFO ][T:336704][recording/event_recorder.cpp:82] [ParkingEvent] recording frame=13 track=1 begin_ms=1083 end_ms=6083 event_id=event-1796281450659241-244735-1 channel=0
+[2026-12-03 15:04:11.889][INFO ][T:235136][recording/recorder.cpp:271] [Recorder] 编码线程退出 (已编码 15 帧)
+[2026-12-03 15:04:11.989][INFO ][T:244992][recording/event_recorder.cpp:214] [EventRecorder] event_id=event-1796281450659241-244735-1 status=PARTIAL reason=shutdown packets=15 queue_capacity=30 queue_peak=1 queue_dropped=0 manifest=/workspace/projects/w04-exp04-build.Ma7rur/w04-exp04.KIhirF/shutdown/clips/events/event-1796281450659241-244735-1.json
+[2026-12-03 15:04:11.990][INFO ][T:057568][pipeline/pipeline.cpp:175]   Alert count: 1
+[2026-12-03 15:04:11.991][INFO ][T:057568][src/main.cpp:158] 系统已正常退出

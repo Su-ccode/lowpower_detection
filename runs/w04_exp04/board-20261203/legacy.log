@@ -1,0 +1,5 @@
+[2026-12-03 15:05:16.557][INFO ][T:906240][inference/inference_engine.cpp:130] [InferenceEngine] 模式切换: WATCH → ALERT
+[2026-12-03 15:05:16.557][INFO ][T:906240][pipeline/pipeline.cpp:303] WATCH → ALERT (第 1 次触发)
+[2026-12-03 15:05:22.861][INFO ][T:360384][capture/file_reader.cpp:93] [FileReader] ch0 文件播完, 停止 (decoded_frames=186)
+[2026-12-03 15:05:27.303][INFO ][T:566176][pipeline/pipeline.cpp:319] 录像已保存: clips-legacy/2026-12-03/alert_20261203_150516_557944.mp4
+[2026-12-03 15:05:27.303][INFO ][T:566176][pipeline/pipeline.cpp:175]   Alert count: 1

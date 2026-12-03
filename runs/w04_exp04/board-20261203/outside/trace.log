@@ -1,0 +1,8 @@
+empty_scene=7
+outside_zone=179
+injected_drop=0
+inference_failed=0
+[2026-12-03 15:03:36.528][INFO ][T:996800][capture/file_reader.cpp:93] [FileReader] ch0 文件播完, 停止 (decoded_frames=186)
+[2026-12-03 15:03:36.591][DEBUG][T:542656][pipeline/pipeline.cpp:270] [ParkingEvent] frame=185 time_ms=15417 state=idle reason=empty_scene
+[2026-12-03 15:03:36.760][INFO ][T:271712][pipeline/pipeline.cpp:175]   Alert count: 0
+[2026-12-03 15:03:36.761][INFO ][T:271712][src/main.cpp:158] 系统已正常退出

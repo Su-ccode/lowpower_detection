@@ -77,8 +77,7 @@ void StreamLoader::stop() {
 // ================================================================
 // MPP 解码回调 (静态/独立函数)
 // ================================================================
-namespace {
-void decoderCallback(void* userdata,
+void StreamLoader::decoderCallback(void* userdata,
                      int width_stride, int height_stride,
                      int width, int height,
                      int format, int fd, void* data, int id) {
@@ -86,8 +85,10 @@ void decoderCallback(void* userdata,
         StatsCollector::instance().recordCaptureLatency(0, ms);
     });
 
-    auto* buf = static_cast<FrameBuffer<ChannelFrame>*>(userdata);
-    if (!buf || !data) return;
+    auto* reader = static_cast<StreamLoader*>(userdata);
+    if (!reader || !data) return;
+    auto* buf = reader->output_buffer_;
+    if (!buf) return;
 
     uint8_t* base_y = static_cast<uint8_t*>(data);
     uint8_t* base_c = base_y + static_cast<size_t>(width_stride) * height_stride;
@@ -141,6 +142,9 @@ void decoderCallback(void* userdata,
     cf.frame        = std::move(bgr);
     cf.timestamp_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
+    cf.frame_index = reader->frame_index_++;
+    cf.capture_monotonic_ms = captureClockMs();
+    if (reader->frame_observer_ && !reader->stop_flag_.load()) reader->frame_observer_(cf);
 
     if (!buf->push(cf, 500)) {
         auto policy = AppConfig::getInstance().recorder_frame_drop;
@@ -159,7 +163,6 @@ void decoderCallback(void* userdata,
         }
     }
 }
-} // anonymous namespace
 
 // ================================================================
 // 初始化和主循环
@@ -237,7 +240,7 @@ bool StreamLoader::initDecoder() {
     }
 
     decoder_ = std::make_unique<MppDecoder>();
-    int ret = decoder_->init(codec_type, static_cast<int>(source_fps_), output_buffer_, channel_id_);
+    int ret = decoder_->init(codec_type, static_cast<int>(source_fps_), this, channel_id_);
     if (ret < 0) {
         LOG_ERROR("[StreamLoader] ch%d MPP 解码器初始化失败", channel_id_);
         return false;

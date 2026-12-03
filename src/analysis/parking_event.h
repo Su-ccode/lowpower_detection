@@ -52,6 +52,7 @@ struct ParkingFrame {
     int64_t index;
     ParkingFreshness freshness;
     std::vector<ParkingPerson> people;  // 原图坐标中本帧实际观测到的人员。
+    int64_t capture_monotonic_ms = 0;  // 实时输入的采集时刻。
 };
 
 // 表示一轮入区事件当前的阶段。TRIGGERED 持续到重新布防。

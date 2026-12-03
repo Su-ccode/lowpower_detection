@@ -85,6 +85,18 @@ bool CaptureManager::createChannel(int channel_id, const AppConfig::CameraConfig
     return true;
 }
 
+void CaptureManager::setRecordingSource(CaptureFrameObserver observer, std::function<void()> on_eof) {
+    auto& channel = channels_.front();
+    if (channel.file_reader) {
+        channel.file_reader->setFrameObserver(std::move(observer));
+        channel.file_reader->setEofObserver(std::move(on_eof));
+    } else if (channel.local_camera_reader) {
+        channel.local_camera_reader->setFrameObserver(std::move(observer));
+    } else {
+        channel.stream_loader->setFrameObserver(std::move(observer));
+    }
+}
+
 void CaptureManager::startAll() {
     running_.store(true);
     for (auto& ch : channels_) {

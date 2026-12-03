@@ -8,6 +8,7 @@
 #include "recording/recorder.h"
 #include "utils/mpp_encoder.h"
 #include "utils/logger.h"
+#include "utils/experiment_options.h"
 #include "utils/performance.h"
 
 #include <cstdio>
@@ -42,9 +43,11 @@ Recorder::~Recorder() {
 }
 
 bool Recorder::initialize(const AppConfig& config) {
+    if (config.recording_queue_capacity <= 0 || config.output_fps <= 0) return false;
     config_ = config;
     output_dir_ = config.output_dir;
     drop_policy_ = config.recorder_frame_drop;
+    encoder_delay_ms_ = config.parking_event.enabled ? experimentOption("LPD_W04_ENCODER_DELAY_MS") : 0;
 
     if (!createOutputDirectory(output_dir_)) 
         return false;
@@ -54,11 +57,14 @@ bool Recorder::initialize(const AppConfig& config) {
     return true;
 }
 
-bool Recorder::start() {
+bool Recorder::start(const std::string& event_id) {
     if (is_recording_) {
         LOG_WARN("[Recorder] 已在录制中");
         return false;
     }
+
+    last_result_ = {};
+    last_result_.queue_capacity = config_.recording_queue_capacity;
 
     int w = config_.output_width;   // 1280
     int h = config_.output_height;  // 1080
@@ -87,7 +93,8 @@ bool Recorder::start() {
     char filename[64];
     std::snprintf(filename, sizeof(filename), "alert_%s_%06lld.mp4", date_time,
                   static_cast<long long>(microseconds.count()));
-    output_path_ = (day_directory / filename).string();
+    output_path_ = (day_directory / (event_id.empty() ? filename : event_id + ".mp4")).string();
+    last_result_.path = output_path_;
 
     // 初始化 MPP 编码器
     encoder_ = std::make_unique<MppEncoder>();
@@ -153,8 +160,8 @@ bool Recorder::start() {
     write_failed_ = false;
     start_time_ = std::chrono::steady_clock::now();
 
-    // 创建编码队列 (容量 30 帧) 并启动独立编码线程
-    encode_queue_ = std::make_unique<FrameBuffer<EncodeTask>>(30, "encode_queue");
+    // 每次录像单独统计编码队列的容量、峰值和丢弃。
+    encode_queue_ = std::make_unique<FrameBuffer<EncodeTask>>(last_result_.queue_capacity, "encode_queue");
     encode_running_.store(true);
     encode_thread_ = std::thread(&Recorder::encodeLoop, this);
 
@@ -162,7 +169,8 @@ bool Recorder::start() {
     return true;
 }
 
-void Recorder::write(const cv::Mat& composite_frame, std::optional<int64_t> media_time_ms) {
+void Recorder::write(const cv::Mat& composite_frame, std::optional<int64_t> media_time_ms,
+                     std::optional<RecordedSourceFrame> source) {
     if (!is_recording_ || !encode_queue_ || composite_frame.empty()) return;
     const auto receive_time = std::chrono::steady_clock::now();
 
@@ -182,25 +190,17 @@ void Recorder::write(const cv::Mat& composite_frame, std::optional<int64_t> medi
     task.frame = frame_to_encode.clone();
     task.receive_time = receive_time;
     task.media_time_ms = media_time_ms;
+    task.source = source;
 
-    // 非阻塞入队（10ms 超时，避免阻塞推理线程）
-    if (!encode_queue_->push(std::move(task), 10)) {
-        if (drop_policy_ == FrameDropPolicy::DROP_OLDEST) {
-            // 丢弃最旧帧腾空间，保留最新画面
-            EncodeTask old;
-            encode_queue_->tryPop(old);
-            if (!encode_queue_->push(std::move(task), 10)) {
-                static int drop_count = 0;
-                if (++drop_count <= 3 || drop_count % 30 == 0)
-                    LOG_WARN("[Recorder] 编码队列满，丢弃当前帧 (累计 %d)", drop_count);
-            }
-        } else {
-            // DROP_NEWEST: 直接丢弃当前帧
-            static int drop_count = 0;
-            if (++drop_count <= 3 || drop_count % 30 == 0)
-                LOG_WARN("[Recorder] 编码队列满，丢弃当前帧 (累计 %d)", drop_count);
-        }
+    // 超时后按策略丢帧。逐次记录实际弹出或拒绝，统计覆盖缺口。
+    if (encode_queue_->push(std::move(task), 10)) return;
+    if (drop_policy_ == FrameDropPolicy::DROP_OLDEST) {
+        EncodeTask old;
+        if (encode_queue_->tryPop(old)) ++last_result_.queue_dropped;
+        if (encode_queue_->push(std::move(task), 10)) return;
     }
+    ++last_result_.queue_dropped;
+    LOG_DEBUG("[Recorder] 编码队列拒绝当前帧 frame=%lld", source ? static_cast<long long>(source->frame_index) : -1LL);
 }
 
 // ================================================================
@@ -217,6 +217,8 @@ void Recorder::encodeLoop() {
     EncodeTask task;
     while (encode_queue_->waitAndPop(task)) {  // shutdown + empty → false
         if (task.frame.empty() || !encoder_ || write_failed_) continue;
+        // 测试时在编码消费者侧施加背压，默认直接进入硬件编码。
+        if (encoder_delay_ms_ > 0) std::this_thread::sleep_for(std::chrono::milliseconds(encoder_delay_ms_));
 
         // MPP 硬件编码 (在独立线程中安全阻塞)
         uint8_t pkt_buf[1024 * 1024];  // 1MB
@@ -255,6 +257,8 @@ void Recorder::encodeLoop() {
                 continue;
             }
             frame_index_++;
+            // 同步 MPP 输出包携带输入帧 PTS，匹配后才确认该采样槽已落盘。
+            if (task.source && packet_pts == pts) last_result_.source_frames.push_back(*task.source);
 
             // 统计录制延迟: 收到帧 → MP4 封装完成
             auto now = std::chrono::steady_clock::now();
@@ -279,6 +283,8 @@ std::string Recorder::stop() {
     if (encode_thread_.joinable()) {
         encode_thread_.join();
     }
+    if (encode_queue_) last_result_.queue_peak = encode_queue_->peakSize();
+    last_result_.packets_written = frame_index_;
     encode_queue_.reset();
 
     // 3. 释放 MPP 编码器 (内部会刷新缓冲区)

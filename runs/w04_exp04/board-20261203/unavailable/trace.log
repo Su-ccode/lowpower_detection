@@ -1,0 +1,10 @@
+empty_scene=7
+outside_zone=0
+injected_drop=0
+inference_failed=0
+[2026-12-03 15:04:29.740][INFO ][T:425920][recording/event_recorder.cpp:82] [ParkingEvent] recording frame=13 track=1 begin_ms=1083 end_ms=6083 event_id=event-1796281469740212-245262-1 channel=0
+[2026-12-03 15:04:29.741][INFO ][T:334208][recording/event_recorder.cpp:214] [EventRecorder] event_id=event-1796281469740212-245262-1 status=FAILED reason=recorder_start_failed packets=0 queue_capacity=30 queue_peak=0 queue_dropped=0 manifest=/workspace/projects/w04-exp04-build.Ma7rur/w04-exp04.KIhirF/unavailable/clips/events/event-1796281469740212-245262-1.json
+[2026-12-03 15:04:44.072][INFO ][T:880064][capture/file_reader.cpp:93] [FileReader] ch0 文件播完, 停止 (decoded_frames=186)
+[2026-12-03 15:04:44.124][DEBUG][T:425920][pipeline/pipeline.cpp:270] [ParkingEvent] frame=185 time_ms=15417 state=idle reason=empty_scene
+[2026-12-03 15:04:44.309][INFO ][T:154976][pipeline/pipeline.cpp:175]   Alert count: 1
+[2026-12-03 15:04:44.310][INFO ][T:154976][src/main.cpp:158] 系统已正常退出

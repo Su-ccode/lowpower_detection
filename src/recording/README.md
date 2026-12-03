@@ -1,6 +1,6 @@
 # `src/recording/` — 录像模块
 
-ALERT 状态下将 2×2 合成帧 (1280×1080 BGR) 硬件编码保存为 MP4。
+传统告警把 2×2 合成帧硬件编码为 MP4。驻车告警从对应通道独立取帧，并逐事件记录录像覆盖。
 
 ## 文件
 
@@ -8,8 +8,21 @@ ALERT 状态下将 2×2 合成帧 (1280×1080 BGR) 硬件编码保存为 MP4。
 |------|------|
 | [recorder.h](recorder.h) | 录像器接口 — MPP H.264 编码 + FFmpeg MP4 mux |
 | [recorder.cpp](recorder.cpp) | 录像器实现 |
+| [event_recorder.h](event_recorder.h) · [event_recorder.cpp](event_recorder.cpp) | 驻车事件取帧、录像窗口和覆盖记录 |
 
-## 数据流
+## 驻车录像与覆盖核对
+
+打开 `parking_event.enabled` 时，采集线程把同一通道的画面送入推理队列和录像旁路。检测线程按新鲜观测提交时间窗口，`EventRecorder` 从采集旁路按 `recording.fps` 选帧，再由现有 `Recorder` 和 `MppEncoder` 编码。MP4 回放用源媒体时间，实时输入用采集时的单调时钟。驻车文件保存单路采集画面，传统告警保存 2×2 合成画面。
+
+| 改进 | 实现与查证 |
+| --- | --- |
+| 录像取帧独立于推理回调 | 保留触发前短历史，检测跳帧或失败时，已经触发的录像继续按自己的采样槽取帧。 [EventRecorder](event_recorder.cpp) |
+| 逐事件追踪实际覆盖 | 用同一 `event_id` 关联触发日志、MP4 和 `recording.output_dir/events/<event_id>.json`。JSON 保存请求区间、实际源首末帧、首尾缺失、内部缺口、路径和状态。 [字段与实板回归](../../docs/W04_EXP04_RECORDING_REGRESSION.md#事件记录) |
+| 队列和收尾可核查 | `recording.queue_capacity` 默认 30 帧。每段分别记容量、入队高水位和实际丢弃数，正常停止时排空队列并写完 MP4。实验五沿用实验四的慢消费者和正常退出证据。 [慢消费者验收](../../docs/W04_EXP05_SLOW_CONSUMER.md) |
+
+查录像时先用事件 ID 对上请求，再用事件 JSON 看实际源时间和缺口，最后用 `ffprobe` 的包级 PTS、DTS 和 duration 核对输出时间轴。输出达到请求时长时，仍要检查内部缺口。 [面试复述](../../docs/W04_EXP04_RECORDING_REGRESSION.md#面试复述)
+
+## 传统告警数据流
 
 ```
 Pipeline (ALERT 模式)
@@ -74,7 +87,7 @@ clips/
 
 ## 与 Pipeline 联动
 
-Recorder 的完整生命周期由 Pipeline 状态机驱动:
+传统告警由 Pipeline 状态机打开、写入并关闭 Recorder。
 
 ```
 Pipeline::enterAlert()

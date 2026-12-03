@@ -23,6 +23,7 @@
 #include <thread>
 #include <memory>
 #include <atomic>
+#include <utility>
 #include <opencv2/opencv.hpp>
 
 // FFmpeg C API
@@ -64,7 +65,15 @@ public:
     int getHeight() const { return height_; }
     double getFps() const { return source_fps_; }
 
+    // 在采集开始前设置帧旁路，回调在采集线程中执行。
+    void setFrameObserver(CaptureFrameObserver observer) { frame_observer_ = std::move(observer); }
+
 private:
+    CaptureFrameObserver frame_observer_;
+
+    // 把 MPP 解码回调交给当前通道，使用本通道的帧序号和旁路。
+    static void decoderCallback(void* userdata, int width_stride, int height_stride,
+                                int width, int height, int format, int fd, void* data, int id);
     /// 主循环 (运行在独立线程)
     void runLoop();
 

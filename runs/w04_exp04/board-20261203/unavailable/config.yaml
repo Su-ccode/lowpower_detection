@@ -1,0 +1,31 @@
+# 在 RK3588 上用固定 MP4 复测驻车告警与录像。
+cameras:
+  - mode: file
+    url: video/people_crossing.mp4
+    fps: 0
+    loop: false
+
+model:
+  path: models/person_detect.rknn
+
+detection:
+  # 两种模式均逐帧推理，便于核对触发帧。
+  watch_frame_skip: 1
+  alert_frame_skip: 1
+
+parking_event:
+  enabled: true
+  parked: true  # 实验通过配置注入驻车状态。
+  # 关注区使用 640×360 样片的原图坐标。
+  zone: {left: 160, top: 180, right: 480, bottom: 360}
+  dwell_ms: 1000
+  max_gap_ms: 400  # 相邻新鲜观测允许的最大间隔。
+  clip_ms: 5000
+
+recording:
+  output_dir: "/workspace/projects/w04-exp04-build.Ma7rur/w04-exp04.KIhirF/unavailable/clips"
+  fps: 12
+
+streaming:
+  rtmp:
+    enabled: false

@@ -92,6 +92,7 @@ void FileReader::runLoop() {
             }
             LOG_INFO("[FileReader] ch%d 文件播完, 停止 (decoded_frames=%lld)",
                      channel_id_, static_cast<long long>(frame_index_));
+            if (eof_observer_) eof_observer_();
             break;
         }
 
@@ -133,6 +134,8 @@ void FileReader::runLoop() {
             system_clock::now().time_since_epoch()).count();
         cf.frame_index  = frame_index_++;
         cf.media_time_ms = std::llround(media_time_ms);
+        // 在推理队列可能丢帧之前，先发布相同帧给独立录像分支。
+        if (frame_observer_ && !stop_flag_.load()) frame_observer_(cf);
 
         if (!output_buffer_->push(cf, 500)) {
             auto policy = AppConfig::getInstance().recorder_frame_drop;

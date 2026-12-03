@@ -123,6 +123,7 @@ public:
     // ================================================================
     std::string output_dir = "clips";
     int output_fps = 25;
+    int recording_queue_capacity = 30;  // 编码队列内允许暂存的最大帧数。
     int output_width = 1280;
     int output_height = 1080;
     FrameDropPolicy recorder_frame_drop = FrameDropPolicy::DROP_OLDEST;  // 编码队列满时丢帧策略

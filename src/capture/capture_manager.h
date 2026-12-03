@@ -41,6 +41,9 @@ public:
     /// CAMERA 模式 → StreamLoader, FILE_MP4 模式 → FileReader
     bool initialize(const AppConfig& config);
 
+    // 在启动前设置单路帧旁路和文件 EOF 通知。旁路先于推理队列接收画面。
+    void setRecordingSource(CaptureFrameObserver observer, std::function<void()> on_eof);
+
     /// 启动所有采集线程
     void startAll();
 

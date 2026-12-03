@@ -1,0 +1,21 @@
+{
+  "event_id":"event-1796281453553761-244837-1",
+  "channel":0,
+  "track_id":1,
+  "trigger_frame":13,
+  "time_base":"media_ms",
+  "requested_ms":[1083,6083],
+  "sample_fps":12,
+  "expected_slots":60,
+  "first_frame":{"frame":13,"source_time_ms":1083,"slot":0},
+  "last_frame":{"frame":72,"source_time_ms":6000,"slot":59},
+  "missing_prefix_slots":0,
+  "missing_suffix_slots":0,
+  "internal_gaps":[{"slots":[3,5],"between_source_ms":[1250,1500]},{"slots":[6,7],"between_source_ms":[1500,1667]},{"slots":[8,10],"between_source_ms":[1667,1917]},{"slots":[11,12],"between_source_ms":[1917,2083]},{"slots":[13,15],"between_source_ms":[2083,2333]},{"slots":[16,18],"between_source_ms":[2333,2583]},{"slots":[19,20],"between_source_ms":[2583,2750]},{"slots":[21,23],"between_source_ms":[2750,3000]},{"slots":[24,25],"between_source_ms":[3000,3167]},{"slots":[26,28],"between_source_ms":[3167,3417]},{"slots":[29,30],"between_source_ms":[3417,3583]},{"slots":[31,33],"between_source_ms":[3583,3833]},{"slots":[34,36],"between_source_ms":[3833,4083]},{"slots":[37,38],"between_source_ms":[4083,4250]},{"slots":[39,41],"between_source_ms":[4250,4500]},{"slots":[42,43],"between_source_ms":[4500,4667]},{"slots":[44,46],"between_source_ms":[4667,4917]},{"slots":[47,48],"between_source_ms":[4917,5083]},{"slots":[49,51],"between_source_ms":[5083,5333]},{"slots":[52,54],"between_source_ms":[5333,5583]},{"slots":[55,56],"between_source_ms":[5583,5750]}],
+  "packets_written":27,
+  "decoded_frames":27,
+  "queue":{"capacity":4,"peak":4,"dropped":33},
+  "finish_reason":"window_end",
+  "status":"PARTIAL",
+  "output_path":"/workspace/projects/w04-exp04-build.Ma7rur/w04-exp04.KIhirF/slow/clips/2026-12-03/event-1796281453553761-244837-1.mp4"
+}

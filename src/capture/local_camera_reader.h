@@ -8,6 +8,7 @@
 #include "utils/types.h"
 
 #include <atomic>
+#include <utility>
 #include <cstdint>
 #include <string>
 #include <thread>
@@ -32,7 +33,11 @@ public:
     int getHeight() const { return height_; }
     double getFps() const { return fps_; }
 
+    // 在采集开始前设置帧旁路，回调在采集线程中执行。
+    void setFrameObserver(CaptureFrameObserver observer) { frame_observer_ = std::move(observer); }
+
 private:
+    CaptureFrameObserver frame_observer_;
     bool openNode(const std::string& node);
     void runLoop();
     uint32_t pixelFormat() const;

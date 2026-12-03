@@ -1,0 +1,21 @@
+{
+  "event_id":"event-1796281383507839-242953-1",
+  "channel":0,
+  "track_id":1,
+  "trigger_frame":13,
+  "time_base":"media_ms",
+  "requested_ms":[1083,6083],
+  "sample_fps":12,
+  "expected_slots":60,
+  "first_frame":{"frame":13,"source_time_ms":1083,"slot":0},
+  "last_frame":{"frame":72,"source_time_ms":6000,"slot":59},
+  "missing_prefix_slots":0,
+  "missing_suffix_slots":0,
+  "internal_gaps":[],
+  "packets_written":60,
+  "decoded_frames":60,
+  "queue":{"capacity":30,"peak":1,"dropped":0},
+  "finish_reason":"window_end",
+  "status":"READY",
+  "output_path":"/workspace/projects/w04-exp04-build.Ma7rur/w04-exp04.KIhirF/positive/clips/2026-12-03/event-1796281383507839-242953-1.mp4"
+}

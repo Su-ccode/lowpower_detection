@@ -126,6 +126,8 @@ void LocalCameraReader::runLoop() {
                 ? captured.timestamp_us / 1000
                 : duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
             cf.frame_index = frame_index_++;
+            cf.capture_monotonic_ms = captureClockMs();
+            if (frame_observer_ && !stop_flag_.load()) frame_observer_(cf);
 
             if (!output_buffer_->push(cf, 100)) {
                 auto policy = AppConfig::getInstance().recorder_frame_drop;

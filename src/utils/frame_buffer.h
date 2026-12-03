@@ -43,6 +43,7 @@ public:
         }
         if (shutdown_) return false;
         queue_.emplace(std::move(item));
+        if (queue_.size() > peak_size_) peak_size_ = queue_.size();
         cond_not_empty_.notify_one();
         return true;
     }
@@ -60,6 +61,7 @@ public:
         }
         if (shutdown_) return false;
         queue_.push(item);
+        if (queue_.size() > peak_size_) peak_size_ = queue_.size();
         cond_not_empty_.notify_one();
         return true;
     }
@@ -109,6 +111,12 @@ public:
 
     size_t capacity() const { return max_size_; }
 
+    // 返回入队时在锁内测得的高水位，包含消费线程快速取走的帧。
+    size_t peakSize() const {
+        std::lock_guard<std::mutex> lock(mtx_);
+        return peak_size_;
+    }
+
     bool empty() const {
         std::lock_guard<std::mutex> lock(mtx_);
         return queue_.empty();
@@ -133,6 +141,7 @@ private:
     std::condition_variable cond_not_empty_;
     std::condition_variable cond_not_full_;
     size_t max_size_;
+    size_t peak_size_ = 0;
     std::string name_;
     bool shutdown_;
     std::queue<T> queue_;

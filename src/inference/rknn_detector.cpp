@@ -314,8 +314,10 @@ bool RknnDetector::preprocess(const cv::Mat& bgr, uint8_t* input_buf) {
     } else {
         img = bgr;
     }
-    cv::cvtColor(img, img, cv::COLOR_BGR2RGB);
-    std::memcpy(input_buf, img.data, rgb_bytes);
+    // 采集画面也供独立录像使用。将 RGB 写入独立缓冲区，保留原始 BGR。
+    cv::Mat rgb;
+    cv::cvtColor(img, rgb, cv::COLOR_BGR2RGB);
+    std::memcpy(input_buf, rgb.data, rgb_bytes);
     return true;
 }
 

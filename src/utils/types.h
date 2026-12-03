@@ -16,6 +16,8 @@
 #include <vector>
 #include <map>
 #include <optional>
+#include <functional>
+#include <chrono>
 #include <cstdint>
 
 namespace lpd {
@@ -72,7 +74,18 @@ struct ChannelFrame {
     int64_t frame_index = 0;        // 帧序号 (单调递增)
     // 文件首帧起算的媒体时间，循环回放时继续累计。实时输入留空。
     std::optional<int64_t> media_time_ms;
+    // 实时驻车的采集时钟。触发与录像共用该帧时间。
+    int64_t capture_monotonic_ms = 0;
 };
+
+// 从采集线程分流同一帧。观察者应只暂存画面引用，避免阻塞采集。
+using CaptureFrameObserver = std::function<void(const ChannelFrame&)>;
+
+// 返回与现场录像到期检查共用的单调时钟毫秒读数。
+inline int64_t captureClockMs() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
 
 /// 推理模块输出 (供 Pipeline 使用)
 struct InferResult {

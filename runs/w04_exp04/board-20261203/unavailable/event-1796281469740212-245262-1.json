@@ -1,0 +1,21 @@
+{
+  "event_id":"event-1796281469740212-245262-1",
+  "channel":0,
+  "track_id":1,
+  "trigger_frame":13,
+  "time_base":"media_ms",
+  "requested_ms":[1083,6083],
+  "sample_fps":12,
+  "expected_slots":60,
+  "first_frame":null,
+  "last_frame":null,
+  "missing_prefix_slots":60,
+  "missing_suffix_slots":0,
+  "internal_gaps":[],
+  "packets_written":0,
+  "decoded_frames":0,
+  "queue":{"capacity":30,"peak":0,"dropped":0},
+  "finish_reason":"recorder_start_failed",
+  "status":"FAILED",
+  "output_path":""
+}

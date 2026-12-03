@@ -1,0 +1,20 @@
+2026-12-03 W04 收尾验收
+
+RK3588 板端正例
+配置检查通过
+[2026-12-03 16:28:20.508][INFO ][T:531712][pipeline/pipeline.cpp:266] [ParkingEvent] frame=1 time_ms=83 idle→observing reason=entered_zone
+[2026-12-03 16:28:21.503][INFO ][T:531712][pipeline/pipeline.cpp:266] [ParkingEvent] frame=13 time_ms=1083 observing→triggered reason=dwell_reached
+[2026-12-03 16:28:21.503][INFO ][T:531712][recording/event_recorder.cpp:82] [ParkingEvent] recording frame=13 track=1 begin_ms=1083 end_ms=6083 event_id=event-1796286501503856-326736-1 channel=0
+[2026-12-03 16:28:26.664][INFO ][T:440000][recording/event_recorder.cpp:214] [EventRecorder] event_id=event-1796286501503856-326736-1 status=READY reason=window_end packets=60 queue_capacity=30 queue_peak=1 queue_dropped=0 manifest=/workspace/projects/w04-exp04-build.Ma7rur/w04-closeout.RBtDuE/clips/events/event-1796286501503856-326736-1.json
+[2026-12-03 16:28:35.857][INFO ][T:985856][capture/file_reader.cpp:93] [FileReader] ch0 文件播完, 停止 (decoded_frames=186)
+[2026-12-03 16:28:42.302][INFO ][T:260768][src/main.cpp:158] 系统已正常退出
+CLOSEOUT=/workspace/projects/w04-exp04-build.Ma7rur/w04-closeout.RBtDuE
+EVENT_ID=event-1796286501503856-326736-1
+
+归档片段复查
+检查文件 SHA-256，并将视频包 PTS 与 W3 的源帧时间逐项核对。
+positive matches 60 archived packets and decodes
+drop matches 60 archived packets and decodes
+failure matches 60 archived packets and decodes
+shutdown matches 15 archived packets and decodes
+slow matches 27 archived packets and decodes

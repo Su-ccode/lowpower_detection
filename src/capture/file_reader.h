@@ -20,6 +20,7 @@
 #include <string>
 #include <thread>
 #include <atomic>
+#include <utility>
 #include <memory>
 #include <opencv2/opencv.hpp>
 
@@ -66,7 +67,15 @@ public:
     int getHeight() const { return height_; }
     double getFps() const { return fps_; }
 
+    // 在采集开始前设置帧旁路，回调在采集线程中执行。
+    void setFrameObserver(CaptureFrameObserver observer) { frame_observer_ = std::move(observer); }
+
+    // 在非循环文件到达结尾时通知录像分支消费完剩余帧。
+    void setEofObserver(std::function<void()> observer) { eof_observer_ = std::move(observer); }
+
 private:
+    CaptureFrameObserver frame_observer_;
+    std::function<void()> eof_observer_;
     // 按输出帧率向队列送帧，每帧携带独立推进的源媒体时间。
     void runLoop();
 

@@ -16,6 +16,7 @@
 
 #include "inference/inference_engine.h"
 #include "utils/logger.h"
+#include "utils/experiment_options.h"
 #include "utils/performance.h"
 #include <chrono>
 #include <cstdlib>
@@ -154,6 +155,8 @@ DetectResult InferenceEngine::inferFrame(int detector_index, int channel,
 void InferenceEngine::inferLoop() {
     using namespace std::chrono;
     int n = capture_->getChannelCount();
+    const int drop_every = config_.parking_event.enabled ? experimentOption("LPD_W04_DROP_DETECTION_EVERY") : 0;
+    const int fail_frame = config_.parking_event.enabled ? experimentOption("LPD_W04_FAIL_DETECTION_FRAME", -1) : -1;
 
     while (!stop_flag_.load()) {
         auto iter_start = steady_clock::now();
@@ -178,6 +181,11 @@ void InferenceEngine::inferLoop() {
             ChannelFrame cframe;
             if (!capture_->tryGetFrame(ch, cframe)) continue;
             if (cframe.frame.empty()) continue;
+            // 故障注入只影响检测。采集旁路已经发布了该帧。
+            if (drop_every > 0 && (cframe.frame_index + 1) % drop_every == 0) {
+                LOG_INFO("[Detection] frame=%lld reason=injected_drop", static_cast<long long>(cframe.frame_index));
+                continue;
+            }
 
             auto& ctx = channel_ctxs_[ch];
             ctx.frame_count++;
@@ -204,7 +212,11 @@ void InferenceEngine::inferLoop() {
             } else {
                 int det_idx = rr_counter_.fetch_add(1, std::memory_order_relaxed) % num_detectors_;
                 task.future = infer_pool_->submit(
-                    [this, det_idx, ch, index = task.frame.frame_index, frame = task.frame.frame]() {
+                    [this, det_idx, ch, fail_frame, index = task.frame.frame_index, frame = task.frame.frame]() {
+                        if (index == fail_frame) {
+                            LOG_WARN("[Detection] frame=%lld reason=injected_failure", static_cast<long long>(index));
+                            return DetectResult{};
+                        }
                         return inferFrame(det_idx, ch, index, frame);
                     });
             }
@@ -239,7 +251,7 @@ void InferenceEngine::inferLoop() {
                 result.alert_triggered  = ctx.last_full_result.alert_triggered;
                 // 缓存框可用于画面显示，驻车计时只消费新鲜推理结果。
                 if (config_.parking_event.enabled) {
-                    result.parking_frame = ParkingFrame{cframe.frame_index, ParkingFreshness::CACHED, {}};
+                    result.parking_frame = ParkingFrame{cframe.frame_index, ParkingFreshness::CACHED, {}, cframe.capture_monotonic_ms};
                 }
 
                 if (result_cb_) result_cb_(result);
@@ -290,7 +302,8 @@ InferResult InferenceEngine::processResult(const ChannelFrame& cframe,
     result.media_time_ms = cframe.media_time_ms;
     if (config_.parking_event.enabled) {
         result.parking_frame = ParkingFrame{cframe.frame_index,
-                                            det.succeeded ? ParkingFreshness::FRESH : ParkingFreshness::FAILED, {}};
+                                            det.succeeded ? ParkingFreshness::FRESH : ParkingFreshness::FAILED,
+                                            {}, cframe.capture_monotonic_ms};
         // 失败时保留跟踪历史，由后续有效观测的时间差判断候选是否连续。
         if (!det.succeeded) {
             result.frame = drawBoxesOnly(cframe.frame, det);

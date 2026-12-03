@@ -1,0 +1,14 @@
+empty_scene=7
+outside_zone=0
+injected_drop=0
+inference_failed=0
+[2026-12-03 15:04:12.559][INFO ][T:582272][pipeline/pipeline.cpp:266] [ParkingEvent] frame=1 time_ms=83 idle→observing reason=entered_zone
+[2026-12-03 15:04:13.553][INFO ][T:582272][pipeline/pipeline.cpp:266] [ParkingEvent] frame=13 time_ms=1083 observing→triggered reason=dwell_reached
+[2026-12-03 15:04:13.553][INFO ][T:582272][recording/event_recorder.cpp:82] [ParkingEvent] recording frame=13 track=1 begin_ms=1083 end_ms=6083 event_id=event-1796281453553761-244837-1 channel=0
+[2026-12-03 15:04:18.532][INFO ][T:490560][recording/event_recorder.cpp:123] [ParkingEvent] recording window ended time_ms=6083 event_id=event-1796281453553761-244837-1
+[2026-12-03 15:04:19.377][INFO ][T:047232][recording/recorder.cpp:271] [Recorder] 编码线程退出 (已编码 27 帧)
+[2026-12-03 15:04:19.509][INFO ][T:490560][recording/event_recorder.cpp:214] [EventRecorder] event_id=event-1796281453553761-244837-1 status=PARTIAL reason=window_end packets=27 queue_capacity=4 queue_peak=4 queue_dropped=33 manifest=/workspace/projects/w04-exp04-build.Ma7rur/w04-exp04.KIhirF/slow/clips/events/event-1796281453553761-244837-1.json
+[2026-12-03 15:04:27.908][INFO ][T:036416][capture/file_reader.cpp:93] [FileReader] ch0 文件播完, 停止 (decoded_frames=186)
+[2026-12-03 15:04:27.959][DEBUG][T:582272][pipeline/pipeline.cpp:270] [ParkingEvent] frame=185 time_ms=15417 state=idle reason=empty_scene
+[2026-12-03 15:04:28.149][INFO ][T:286752][pipeline/pipeline.cpp:175]   Alert count: 1
+[2026-12-03 15:04:28.149][INFO ][T:286752][src/main.cpp:158] 系统已正常退出

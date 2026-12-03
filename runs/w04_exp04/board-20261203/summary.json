@@ -1,0 +1,538 @@
+{
+  "board_run": "/workspace/projects/w04-exp04-build.Ma7rur/w04-exp04.KIhirF",
+  "sha256": {
+    "bin/low_power_detection": "b11dcbf10aebe24b3c68a04df0b43d83c77e97c873973f93cf6118495d646fe7",
+    "models/person_detect.rknn": "662203091285e8554f1a9aa923d3561d08c7ca96edff96302351e6d623c19a23",
+    "video/people_crossing.mp4": "369cdbc4edac0347b4d4abff2db0324cf4f450fabaf1e023a11eebf3356582a1",
+    "/usr/lib/librknnrt.so": "4b6cc575bedf8952b13db4b1190fa3b3d2ac213f00be774ff6ccd19d651970c0"
+  },
+  "config_and_parking_unit": "passed",
+  "legacy_alert": "passed",
+  "cases": {
+    "empty": {
+      "events": 0,
+      "observations": {
+        "empty_scene": 24,
+        "outside_zone": 0,
+        "injected_drop": 0,
+        "inference_failed": 0
+      }
+    },
+    "outside": {
+      "events": 0,
+      "observations": {
+        "empty_scene": 7,
+        "outside_zone": 179,
+        "injected_drop": 0,
+        "inference_failed": 0
+      }
+    },
+    "positive": {
+      "event_id": "event-1796281383507839-242953-1",
+      "channel": 0,
+      "track_id": 1,
+      "trigger_frame": 13,
+      "time_base": "media_ms",
+      "requested_ms": [
+        1083,
+        6083
+      ],
+      "sample_fps": 12,
+      "expected_slots": 60,
+      "first_frame": {
+        "frame": 13,
+        "source_time_ms": 1083,
+        "slot": 0
+      },
+      "last_frame": {
+        "frame": 72,
+        "source_time_ms": 6000,
+        "slot": 59
+      },
+      "missing_prefix_slots": 0,
+      "missing_suffix_slots": 0,
+      "internal_gaps": [],
+      "packets_written": 60,
+      "decoded_frames": 60,
+      "queue": {
+        "capacity": 30,
+        "peak": 1,
+        "dropped": 0
+      },
+      "finish_reason": "window_end",
+      "status": "READY",
+      "output_path": "/workspace/projects/w04-exp04-build.Ma7rur/w04-exp04.KIhirF/positive/clips/2026-12-03/event-1796281383507839-242953-1.mp4",
+      "packet_duration_seconds": "5.000333",
+      "observations": {
+        "empty_scene": 7,
+        "outside_zone": 0,
+        "injected_drop": 0,
+        "inference_failed": 0
+      },
+      "manifest": "positive/event-1796281383507839-242953-1.json",
+      "packet_pts_match_fixed_source": true,
+      "archived_clip": "positive/event-1796281383507839-242953-1.mp4",
+      "clip_sha256": "711e911b9904397e75baa452f90631aa0cf79af927c79b66e612a6e392c131e4",
+      "ffplay": {
+        "exit_code": 0,
+        "last_clock_seconds": "4.94",
+        "display_dropped_frames": 0
+      }
+    },
+    "drop": {
+      "event_id": "event-1796281418341412-243881-1",
+      "channel": 0,
+      "track_id": 1,
+      "trigger_frame": 13,
+      "time_base": "media_ms",
+      "requested_ms": [
+        1083,
+        6083
+      ],
+      "sample_fps": 12,
+      "expected_slots": 60,
+      "first_frame": {
+        "frame": 13,
+        "source_time_ms": 1083,
+        "slot": 0
+      },
+      "last_frame": {
+        "frame": 72,
+        "source_time_ms": 6000,
+        "slot": 59
+      },
+      "missing_prefix_slots": 0,
+      "missing_suffix_slots": 0,
+      "internal_gaps": [],
+      "packets_written": 60,
+      "decoded_frames": 60,
+      "queue": {
+        "capacity": 30,
+        "peak": 1,
+        "dropped": 0
+      },
+      "finish_reason": "window_end",
+      "status": "READY",
+      "output_path": "/workspace/projects/w04-exp04-build.Ma7rur/w04-exp04.KIhirF/drop/clips/2026-12-03/event-1796281418341412-243881-1.mp4",
+      "packet_duration_seconds": "5.000333",
+      "observations": {
+        "empty_scene": 5,
+        "outside_zone": 0,
+        "injected_drop": 62,
+        "inference_failed": 0
+      },
+      "manifest": "drop/event-1796281418341412-243881-1.json",
+      "packet_pts_match_fixed_source": true,
+      "detector_drops_still_recorded": 20,
+      "archived_clip": "drop/event-1796281418341412-243881-1.mp4",
+      "clip_sha256": "711e911b9904397e75baa452f90631aa0cf79af927c79b66e612a6e392c131e4",
+      "ffplay": {
+        "exit_code": 0,
+        "last_clock_seconds": "4.93",
+        "display_dropped_frames": 0
+      }
+    },
+    "failure": {
+      "event_id": "event-1796281434587994-244305-1",
+      "channel": 0,
+      "track_id": 1,
+      "trigger_frame": 14,
+      "time_base": "media_ms",
+      "requested_ms": [
+        1167,
+        6167
+      ],
+      "sample_fps": 12,
+      "expected_slots": 60,
+      "first_frame": {
+        "frame": 14,
+        "source_time_ms": 1167,
+        "slot": 0
+      },
+      "last_frame": {
+        "frame": 73,
+        "source_time_ms": 6083,
+        "slot": 59
+      },
+      "missing_prefix_slots": 0,
+      "missing_suffix_slots": 0,
+      "internal_gaps": [],
+      "packets_written": 60,
+      "decoded_frames": 60,
+      "queue": {
+        "capacity": 30,
+        "peak": 1,
+        "dropped": 0
+      },
+      "finish_reason": "window_end",
+      "status": "READY",
+      "output_path": "/workspace/projects/w04-exp04-build.Ma7rur/w04-exp04.KIhirF/failure/clips/2026-12-03/event-1796281434587994-244305-1.mp4",
+      "packet_duration_seconds": "4.999333",
+      "observations": {
+        "empty_scene": 7,
+        "outside_zone": 0,
+        "injected_drop": 0,
+        "inference_failed": 1
+      },
+      "manifest": "failure/event-1796281434587994-244305-1.json",
+      "packet_pts_match_fixed_source": true,
+      "archived_clip": "failure/event-1796281434587994-244305-1.mp4",
+      "clip_sha256": "4a07d2b17d0399e0229424ccdfb94a07f337657c740ac3964758561d53ac7ec3",
+      "ffplay": {
+        "exit_code": 0,
+        "last_clock_seconds": "4.93",
+        "display_dropped_frames": 0
+      }
+    },
+    "shutdown": {
+      "event_id": "event-1796281450659241-244735-1",
+      "channel": 0,
+      "track_id": 1,
+      "trigger_frame": 13,
+      "time_base": "media_ms",
+      "requested_ms": [
+        1083,
+        6083
+      ],
+      "sample_fps": 12,
+      "expected_slots": 60,
+      "first_frame": {
+        "frame": 13,
+        "source_time_ms": 1083,
+        "slot": 0
+      },
+      "last_frame": {
+        "frame": 27,
+        "source_time_ms": 2250,
+        "slot": 14
+      },
+      "missing_prefix_slots": 0,
+      "missing_suffix_slots": 45,
+      "internal_gaps": [],
+      "packets_written": 15,
+      "decoded_frames": 15,
+      "queue": {
+        "capacity": 30,
+        "peak": 1,
+        "dropped": 0
+      },
+      "finish_reason": "shutdown",
+      "status": "PARTIAL",
+      "output_path": "/workspace/projects/w04-exp04-build.Ma7rur/w04-exp04.KIhirF/shutdown/clips/2026-12-03/event-1796281450659241-244735-1.mp4",
+      "packet_duration_seconds": "1.250333",
+      "observations": {
+        "empty_scene": 1,
+        "outside_zone": 0,
+        "injected_drop": 0,
+        "inference_failed": 0
+      },
+      "manifest": "shutdown/event-1796281450659241-244735-1.json",
+      "packet_pts_match_fixed_source": true,
+      "archived_clip": "shutdown/event-1796281450659241-244735-1.mp4",
+      "clip_sha256": "b0ae0e7381405174471abf814902dde59222770ddaf1f5850775a29f95eb0767",
+      "ffplay": {
+        "exit_code": 0,
+        "last_clock_seconds": "1.16",
+        "display_dropped_frames": 0
+      }
+    },
+    "slow": {
+      "event_id": "event-1796281453553761-244837-1",
+      "channel": 0,
+      "track_id": 1,
+      "trigger_frame": 13,
+      "time_base": "media_ms",
+      "requested_ms": [
+        1083,
+        6083
+      ],
+      "sample_fps": 12,
+      "expected_slots": 60,
+      "first_frame": {
+        "frame": 13,
+        "source_time_ms": 1083,
+        "slot": 0
+      },
+      "last_frame": {
+        "frame": 72,
+        "source_time_ms": 6000,
+        "slot": 59
+      },
+      "missing_prefix_slots": 0,
+      "missing_suffix_slots": 0,
+      "internal_gaps": [
+        {
+          "slots": [
+            3,
+            5
+          ],
+          "between_source_ms": [
+            1250,
+            1500
+          ]
+        },
+        {
+          "slots": [
+            6,
+            7
+          ],
+          "between_source_ms": [
+            1500,
+            1667
+          ]
+        },
+        {
+          "slots": [
+            8,
+            10
+          ],
+          "between_source_ms": [
+            1667,
+            1917
+          ]
+        },
+        {
+          "slots": [
+            11,
+            12
+          ],
+          "between_source_ms": [
+            1917,
+            2083
+          ]
+        },
+        {
+          "slots": [
+            13,
+            15
+          ],
+          "between_source_ms": [
+            2083,
+            2333
+          ]
+        },
+        {
+          "slots": [
+            16,
+            18
+          ],
+          "between_source_ms": [
+            2333,
+            2583
+          ]
+        },
+        {
+          "slots": [
+            19,
+            20
+          ],
+          "between_source_ms": [
+            2583,
+            2750
+          ]
+        },
+        {
+          "slots": [
+            21,
+            23
+          ],
+          "between_source_ms": [
+            2750,
+            3000
+          ]
+        },
+        {
+          "slots": [
+            24,
+            25
+          ],
+          "between_source_ms": [
+            3000,
+            3167
+          ]
+        },
+        {
+          "slots": [
+            26,
+            28
+          ],
+          "between_source_ms": [
+            3167,
+            3417
+          ]
+        },
+        {
+          "slots": [
+            29,
+            30
+          ],
+          "between_source_ms": [
+            3417,
+            3583
+          ]
+        },
+        {
+          "slots": [
+            31,
+            33
+          ],
+          "between_source_ms": [
+            3583,
+            3833
+          ]
+        },
+        {
+          "slots": [
+            34,
+            36
+          ],
+          "between_source_ms": [
+            3833,
+            4083
+          ]
+        },
+        {
+          "slots": [
+            37,
+            38
+          ],
+          "between_source_ms": [
+            4083,
+            4250
+          ]
+        },
+        {
+          "slots": [
+            39,
+            41
+          ],
+          "between_source_ms": [
+            4250,
+            4500
+          ]
+        },
+        {
+          "slots": [
+            42,
+            43
+          ],
+          "between_source_ms": [
+            4500,
+            4667
+          ]
+        },
+        {
+          "slots": [
+            44,
+            46
+          ],
+          "between_source_ms": [
+            4667,
+            4917
+          ]
+        },
+        {
+          "slots": [
+            47,
+            48
+          ],
+          "between_source_ms": [
+            4917,
+            5083
+          ]
+        },
+        {
+          "slots": [
+            49,
+            51
+          ],
+          "between_source_ms": [
+            5083,
+            5333
+          ]
+        },
+        {
+          "slots": [
+            52,
+            54
+          ],
+          "between_source_ms": [
+            5333,
+            5583
+          ]
+        },
+        {
+          "slots": [
+            55,
+            56
+          ],
+          "between_source_ms": [
+            5583,
+            5750
+          ]
+        }
+      ],
+      "packets_written": 27,
+      "decoded_frames": 27,
+      "queue": {
+        "capacity": 4,
+        "peak": 4,
+        "dropped": 33
+      },
+      "finish_reason": "window_end",
+      "status": "PARTIAL",
+      "output_path": "/workspace/projects/w04-exp04-build.Ma7rur/w04-exp04.KIhirF/slow/clips/2026-12-03/event-1796281453553761-244837-1.mp4",
+      "packet_duration_seconds": "5.000333",
+      "observations": {
+        "empty_scene": 7,
+        "outside_zone": 0,
+        "injected_drop": 0,
+        "inference_failed": 0
+      },
+      "manifest": "slow/event-1796281453553761-244837-1.json",
+      "packet_pts_match_fixed_source": true,
+      "archived_clip": "slow/event-1796281453553761-244837-1.mp4",
+      "clip_sha256": "f9692837a5cf4696795782251d3d4f4d358610affdbee3d6f92c4b36c1434702",
+      "ffplay": {
+        "exit_code": 0,
+        "last_clock_seconds": "4.93",
+        "display_dropped_frames": 0
+      }
+    },
+    "unavailable": {
+      "event_id": "event-1796281469740212-245262-1",
+      "channel": 0,
+      "track_id": 1,
+      "trigger_frame": 13,
+      "time_base": "media_ms",
+      "requested_ms": [
+        1083,
+        6083
+      ],
+      "sample_fps": 12,
+      "expected_slots": 60,
+      "first_frame": null,
+      "last_frame": null,
+      "missing_prefix_slots": 60,
+      "missing_suffix_slots": 0,
+      "internal_gaps": [],
+      "packets_written": 0,
+      "decoded_frames": 0,
+      "queue": {
+        "capacity": 30,
+        "peak": 0,
+        "dropped": 0
+      },
+      "finish_reason": "recorder_start_failed",
+      "status": "FAILED",
+      "output_path": "",
+      "observations": {
+        "empty_scene": 7,
+        "outside_zone": 0,
+        "injected_drop": 0,
+        "inference_failed": 0
+      },
+      "manifest": "unavailable/event-1796281469740212-245262-1.json"
+    }
+  }
+}

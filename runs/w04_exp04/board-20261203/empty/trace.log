@@ -1,0 +1,7 @@
+empty_scene=24
+outside_zone=0
+injected_drop=0
+inference_failed=0
+[2026-12-03 15:03:20.417][INFO ][T:116224][capture/file_reader.cpp:93] [FileReader] ch0 文件播完, 停止 (decoded_frames=24)
+[2026-12-03 15:03:20.621][INFO ][T:776160][pipeline/pipeline.cpp:175]   Alert count: 0
+[2026-12-03 15:03:20.621][INFO ][T:776160][src/main.cpp:158] 系统已正常退出
