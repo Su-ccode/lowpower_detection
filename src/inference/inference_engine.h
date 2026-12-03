@@ -70,12 +70,14 @@ public:
     bool isRunning() const { return running_.load(); }
 
 private:
-    /// 主推理循环：Phase 1 并行 NPU 检测 → Phase 2 串行后处理
+    // 并行提交检测，随后按通道处理结果并回调。复用结果携带当前帧时间。
+    // Phase 1 并行 NPU 检测 → Phase 2 串行后处理
     void inferLoop();
     DetectResult inferFrame(int detector_index, int channel, int64_t frame_index,
                             const cv::Mat& frame);
 
-    /// 单帧后处理: 跟踪 → 靠近 → 行为 → 画框 (检测结果由外部传入)
+    // 对当前采集帧和检测结果执行跟踪、行为分析和画框。
+    // 驻车模式还返回原图坐标中的新鲜观测或推理失败标记。
     InferResult processResult(const ChannelFrame& cframe, const DetectResult& det);
 
     /// 仅画框 (不更新 tracker/proximity/behavior)，ALERT 跳帧时复用

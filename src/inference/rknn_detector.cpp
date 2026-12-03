@@ -224,8 +224,10 @@ DetectResult RknnDetector::infer(const cv::Mat& bgr_image, InferenceSample* samp
         outputs[i] = rk_outputs[i].buf;
     }
 
-    // ---- 后处理 ----
-    postprocess(img_width, img_height, outputs, result);
+    // 同时传出解析状态与模型画布尺寸，供驻车模式区分空场并回映坐标。
+    result.input_width = model_width_;
+    result.input_height = model_height_;
+    result.succeeded = postprocess(img_width, img_height, outputs, result);
 
     // ---- 释放输出 ----
     rknn_outputs_release(ctx_, io_num_.n_output, rk_outputs);
@@ -234,7 +236,7 @@ DetectResult RknnDetector::infer(const cv::Mat& bgr_image, InferenceSample* samp
     if (sample) {
         sample->infer_ms = std::chrono::duration<double, std::milli>(post_start - infer_start).count();
         sample->post_ms = std::chrono::duration<double, std::milli>(Clock::now() - post_start).count();
-        sample->complete = true;
+        sample->complete = result.succeeded;
     }
     return result;
 }
@@ -365,12 +367,12 @@ static std::vector<int> nmsBoxes(const std::vector<DetectBox>& boxes,
     return keep;
 }
 
-void RknnDetector::postprocess(int img_width, int img_height,
+bool RknnDetector::postprocess(int img_width, int img_height,
                                 const std::vector<void*>& outputs,
                                 DetectResult& result) {
     // 标准 YOLOv8 ONNX 输出: (1, 84, 8400) → int8 量化值
     // 从 output_attrs_ 获取量化参数
-    if (io_num_.n_output < 1) return;
+    if (io_num_.n_output < 1) return false;
 
     int model_w = model_width_;
     int model_h = model_height_;
@@ -378,7 +380,7 @@ void RknnDetector::postprocess(int img_width, int img_height,
     // 假设第一个输出是主要检测输出。上游 rknn_outputs_get 使用 want_float=1，
     // 这里按 float 解析，兼容 YOLOv8 常见 [1,84,8400] / [1,8400,84] / [8400,84]。
     float* out_data = static_cast<float*>(outputs[0]);
-    if (!out_data) return;
+    if (!out_data) return false;
 
     int num_anchors = 8400;
     int num_values  = 84;
@@ -410,6 +412,9 @@ void RknnDetector::postprocess(int img_width, int img_height,
             values_first = false;
         }
     }
+
+    // 解码至少需要四个框坐标、一项分数以及有效的模型画布。
+    if (num_values < 5 || num_anchors <= 0 || model_w <= 0 || model_h <= 0) return false;
 
     static bool shape_logged = false;
     if (!shape_logged) {
@@ -499,6 +504,7 @@ void RknnDetector::postprocess(int img_width, int img_height,
         result.boxes.push_back(boxes[i]);
     }
     result.count = static_cast<int>(result.boxes.size());
+    return true;
 }
 
 } // namespace lpd

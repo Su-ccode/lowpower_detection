@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstdint>
 #include <chrono>
+#include <optional>
 
 struct AVFormatContext;
 struct AVStream;
@@ -25,10 +26,11 @@ struct AVStream;
 
 namespace lpd {
 
-/// 编码任务: 帧数据 + 接收时间戳 (用于统计录制延迟)
+// 保存异步编码所需的画面和时间。接收时间用于性能统计，媒体时间用于文件回放。
 struct EncodeTask {
     cv::Mat frame;
     std::chrono::steady_clock::time_point receive_time;
+    std::optional<int64_t> media_time_ms;  // 实时录制留空。
 };
 
 class Recorder {
@@ -36,6 +38,7 @@ public:
     Recorder();
     ~Recorder();
 
+    // 删除拷贝构造和赋值操作符，确保 Recorder 不能被复制。
     Recorder(const Recorder&) = delete;
     Recorder& operator=(const Recorder&) = delete;
 
@@ -45,8 +48,8 @@ public:
     /// 开始录制 2×2 合成视频
     bool start();
 
-    /// 写入一帧合成图像 (1280×1080 BGR)
-    void write(const cv::Mat& composite_frame);
+    // 将合成 BGR 画面放入编码队列。若提供 media_time_ms，使用该时间生成录像 PTS。
+    void write(const cv::Mat& composite_frame, std::optional<int64_t> media_time_ms = std::nullopt);
 
     /// 停止录制并保存文件
     /// @return MP4 文件路径
@@ -75,10 +78,14 @@ private:
     // 异步编码队列 + 线程
     std::unique_ptr<FrameBuffer<EncodeTask>> encode_queue_;
     std::thread encode_thread_;
+
+    // 编码线程运行标志，停止时置 false，encodeLoop() 退出后置 true。
     std::atomic<bool> encode_running_{false};
     FrameDropPolicy drop_policy_ = FrameDropPolicy::DROP_OLDEST;
 
     std::string output_path_;
+    
+    // 录像状态标志，外部线程可读写。若为 true，write() 会将画面放入编码队列；若为 false，write() 会丢弃画面。
     std::atomic<bool> is_recording_{false};
     int64_t frame_index_ = 0;
     bool write_failed_ = false;

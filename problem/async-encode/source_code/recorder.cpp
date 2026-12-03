@@ -88,6 +88,7 @@ bool Recorder::start() {
         return false;
     }
 
+    // 创建视频流
     AVStream* stream = avformat_new_stream(fmt_ctx_, nullptr);
     if (!stream) {
         LOG_ERROR("[Recorder] 创建视频流失败");

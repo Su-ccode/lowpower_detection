@@ -34,10 +34,9 @@ public:
     explicit Tracker(const Config& cfg);
     ~Tracker() = default;
 
-    /// 更新: 输入检测框列表，返回带 track_id 的结果
-    /// @param detections 当前帧检测结果 (x1,y1,x2,y2,conf)
-    /// @return 跟踪结果 (track_id 已分配)
-    std::vector<Track> update(const std::vector<Track>& detections);
+    // 用当前帧检测框更新轨迹并返回已确认的跟踪结果。
+    // observed_only 为 true 时只返回本帧实际匹配到检测框的轨迹。
+    std::vector<Track> update(const std::vector<Track>& detections, bool observed_only = false);
 
     /// 重置所有 track (切换视频源时调用)
     void reset();
@@ -46,10 +45,12 @@ public:
     int activeCount() const;
 
 private:
+    // 保存同一目标跨帧匹配的坐标、寿命和本帧观测状态。
     struct TrackInternal {
         int id;
         int age;
         int hits;
+        bool observed;
         float x1, y1, x2, y2;
         float confidence;
     };

@@ -7,7 +7,9 @@
 #include "config/app_config.h"
 #include "utils/logger.h"
 #include "utils/performance.h"
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
 
 namespace lpd {
@@ -33,11 +35,13 @@ bool FileReader::open() {
 
     width_  = static_cast<int>(cap_.get(cv::CAP_PROP_FRAME_WIDTH));
     height_ = static_cast<int>(cap_.get(cv::CAP_PROP_FRAME_HEIGHT));
-    fps_    = cap_.get(cv::CAP_PROP_FPS);
-    if (fps_ <= 0) fps_ = 25.0;
-
-    // 如果指定了 target_fps，用它覆盖源帧率
-    if (target_fps_ > 0) fps_ = static_cast<double>(target_fps_);
+    source_fps_ = cap_.get(cv::CAP_PROP_FPS);
+    if (!std::isfinite(source_fps_) || source_fps_ <= 0) {
+        LOG_WARN("[FileReader] ch%d 源帧率不可用，缺失的媒体时间按 25 fps 估算", channel_id_);
+        source_fps_ = 25.0;
+    }
+    // 变速只影响送帧节奏，估算帧时间时仍使用源帧率。
+    fps_ = target_fps_ > 0 ? static_cast<double>(target_fps_) : source_fps_;
 
     LOG_INFO("[FileReader] ch%d 已打开 %dx%d@%.1ffps: %s",
              channel_id_, width_, height_, fps_, file_path_.c_str());
@@ -62,6 +66,13 @@ void FileReader::runLoop() {
     using namespace std::chrono;
     auto frame_interval = milliseconds(static_cast<int64_t>(1000.0 / fps_));
     auto last_frame_time = steady_clock::now();
+    const double source_frame_interval_ms = 1000.0 / source_fps_;
+    double pass_start_ms = 0.0;
+    double media_time_ms = 0.0;
+    int64_t frames_in_pass = 0;
+    std::optional<double> first_position_ms;
+    std::optional<double> last_position_ms;
+    bool warned_estimate = false;
 
     while (!stop_flag_.load()) {
         ScopedTimer timer([](double ms) {
@@ -70,19 +81,42 @@ void FileReader::runLoop() {
 
         cv::Mat frame;
         if (!cap_.read(frame)) {
-            if (loop_) {
-                // 文件播完回到开头
+            if (loop_ && frames_in_pass > 0 && cap_.set(cv::CAP_PROP_POS_FRAMES, 0)) {
                 LOG_INFO("[FileReader] ch%d 文件播完, 循环从头播放", channel_id_);
-                cap_.set(cv::CAP_PROP_POS_FRAMES, 0);
+                // 下一轮承接本轮末帧，让下游状态机看到连续的时间轴。
+                pass_start_ms = media_time_ms + source_frame_interval_ms;
+                frames_in_pass = 0;
+                first_position_ms.reset();
+                last_position_ms.reset();
                 continue;
-            } else {
-                LOG_INFO("[FileReader] ch%d 文件播完, 停止 (decoded_frames=%lld)",
-                         channel_id_, static_cast<long long>(frame_index_));
-                break;
             }
+            LOG_INFO("[FileReader] ch%d 文件播完, 停止 (decoded_frames=%lld)",
+                     channel_id_, static_cast<long long>(frame_index_));
+            break;
         }
 
         if (frame.empty()) continue;
+
+        // 取刚解码帧的呈现时间。部分后端会在时间戳缺失时重复返回 0。
+        const double position_ms = cap_.get(cv::CAP_PROP_POS_MSEC);
+        if (std::isfinite(position_ms) && position_ms >= 0.0 &&
+            (!last_position_ms || position_ms > *last_position_ms)) {
+            if (!first_position_ms) {
+                // 对齐本轮首帧。此前若有估算帧，则保留它们已推进的时间。
+                first_position_ms = position_ms - frames_in_pass * source_frame_interval_ms;
+            }
+            // 恢复有效时间戳时，维持此前已提交的媒体时间顺序。
+            media_time_ms = std::max(media_time_ms, pass_start_ms + (position_ms - *first_position_ms));
+            last_position_ms = position_ms;
+        } else {
+            media_time_ms = frames_in_pass == 0 ? pass_start_ms : media_time_ms + source_frame_interval_ms;
+            if (!warned_estimate) {
+                LOG_WARN("[FileReader] ch%d frame=%lld 呈现时间不可用，按源帧率 %.3f fps 估算",
+                         channel_id_, static_cast<long long>(frame_index_), source_fps_);
+                warned_estimate = true;
+            }
+        }
+        ++frames_in_pass;
 
         // 帧率控制
         auto now = steady_clock::now();
@@ -98,6 +132,7 @@ void FileReader::runLoop() {
         cf.timestamp_ms = duration_cast<milliseconds>(
             system_clock::now().time_since_epoch()).count();
         cf.frame_index  = frame_index_++;
+        cf.media_time_ms = std::llround(media_time_ms);
 
         if (!output_buffer_->push(cf, 500)) {
             auto policy = AppConfig::getInstance().recorder_frame_drop;

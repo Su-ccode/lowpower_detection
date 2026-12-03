@@ -1,3 +1,5 @@
+// 检查内置配置、驻车实验配置和无效配置的加载结果。
+
 #include "config/app_config.h"
 
 #include <cstdlib>
@@ -62,6 +64,14 @@ void checkPresets(AppConfig& config, const fs::path& directory) {
     expect(config.cameras[0].fps == 0 && !config.cameras[0].loop,
            "single-channel test plays once at the source frame rate");
     expect(config.alert_hold_time_ms == 4000, "single-channel sample bridges short detection gaps");
+    expect(!config.parking_event.enabled, "existing presets keep proximity alert behavior");
+
+    // 核对实板实验使用的关注区、观测间隔和录像时长。
+    expect(config.load((directory / "parking_mp4.yaml").string()), "parking event YAML");
+    const auto& parking = config.parking_event;
+    expect(parking.enabled && parking.parked && parking.valid() && parking.right == 480 &&
+           parking.dwell_ms == 1000 && parking.max_gap_ms == 400 && parking.clip_ms == 5000,
+           "parking observation and recording parameters");
 }
 
 void checkCustom(AppConfig& config, const Fixtures& fixtures) {
@@ -102,6 +112,10 @@ gyro:
         "cameras: [{mode: usb, fps: slow}]\n",
         "cameras: [{mode: usbb}]\n",
         "cameras: [{mode: file}]\n",
+        // 驻车模式需要有效关注区、正数录像时长和单路输入。
+        "cameras: [{mode: usb}]\nparking_event: {enabled: true}\n",
+        "cameras: [{mode: usb}]\nparking_event: {enabled: true, clip_ms: 0, zone: {right: 640, bottom: 360}}\n",
+        "cameras: [{mode: usb}, {mode: usb}]\nparking_event: {enabled: true, zone: {right: 640, bottom: 360}}\n",
         "cameras: [{mode: usb, fps: 25, fps: 30}]\n",
         "cameras: [{mode: usb}]\nstreaming: {rtmp: {enabeld: true}}\n",
         "cameras: [{mode: usb}]\n---\ncameras: [{mode: mipi}]\n",

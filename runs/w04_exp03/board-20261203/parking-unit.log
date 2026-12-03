@@ -1,0 +1,72 @@
+
+positive and continued occupancy
+frame,time_ms,from,to,reason,recording
+0,4000,idle,observing,entered_zone,
+1,4250,observing,observing,dwell_pending,
+2,4500,observing,observing,dwell_pending,
+3,4750,observing,observing,dwell_pending,
+4,5000,observing,triggered,dwell_reached,[5000 10000) track=7
+5,5250,triggered,triggered,event_already_triggered,
+6,9999,triggered,triggered,event_already_triggered,
+7,10000,triggered,triggered,event_already_triggered,
+8,10250,triggered,triggered,event_already_triggered,
+9,11000,triggered,triggered,event_already_triggered,
+
+inference_failed
+frame,time_ms,from,to,reason,recording
+0,4000,idle,observing,entered_zone,
+1,4250,observing,observing,dwell_pending,
+2,4500,observing,observing,inference_failed,
+3,4750,observing,observing,observation_gap,
+4,5000,observing,observing,dwell_pending,
+
+cached_inference
+frame,time_ms,from,to,reason,recording
+0,4000,idle,observing,entered_zone,
+1,4250,observing,observing,dwell_pending,
+2,4500,observing,observing,cached_inference,
+3,4750,observing,observing,observation_gap,
+4,5000,observing,observing,dwell_pending,
+
+empty scene
+frame,time_ms,from,to,reason,recording
+0,4000,idle,idle,empty_scene,
+1,4400,idle,idle,empty_scene,
+2,4800,idle,idle,empty_scene,
+3,5200,idle,idle,empty_scene,
+
+outside zone even as box overlaps
+frame,time_ms,from,to,reason,recording
+0,4000,idle,idle,outside_zone,
+1,4400,idle,idle,outside_zone,
+2,4800,idle,idle,outside_zone,
+3,5200,idle,idle,outside_zone,
+
+not parked
+frame,time_ms,from,to,reason,recording
+0,4000,idle,idle,not_parked,
+1,4400,idle,idle,not_parked,
+2,4800,idle,idle,not_parked,
+3,5200,idle,idle,not_parked,
+
+different people cannot combine dwell
+frame,time_ms,from,to,reason,recording
+0,4000,idle,observing,entered_zone,
+1,4400,observing,observing,dwell_pending,
+2,4800,observing,observing,entered_zone,
+3,5000,observing,observing,dwell_pending,
+
+maximum allowed gap, clip overlap, and rearm
+frame,time_ms,from,to,reason,recording
+0,0,idle,observing,entered_zone,
+1,400,observing,observing,dwell_pending,
+2,800,observing,observing,dwell_pending,
+3,1000,observing,triggered,dwell_reached,[1000 6000) track=7
+4,1100,triggered,idle,empty_scene,
+5,4800,idle,observing,entered_zone,
+6,5200,observing,observing,dwell_pending,
+7,5600,observing,observing,dwell_pending,
+8,5800,observing,observing,recording_in_progress,
+9,6000,observing,triggered,dwell_reached,[6000 11000) track=7
+
+PASS: all parking event scenarios

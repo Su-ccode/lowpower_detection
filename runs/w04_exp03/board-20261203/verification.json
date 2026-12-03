@@ -1,0 +1,50 @@
+{
+  "board_run": "/workspace/projects/w04-exp03.N2dYub",
+  "request_columns": [
+    "frame_index",
+    "track_id",
+    "begin_ms",
+    "end_ms"
+  ],
+  "cases": {
+    "parked": {
+      "frames": 186,
+      "requests": [
+        [
+          13,
+          1,
+          1083,
+          6083
+        ]
+      ],
+      "clips": 1
+    },
+    "not_parked": {
+      "frames": 186,
+      "requests": [],
+      "clips": 0
+    }
+  },
+  "clip": {
+    "file": "alert_20261203_112425_245960.mp4",
+    "source_frames": [
+      13,
+      72
+    ],
+    "codec_name": "h264",
+    "width": 1280,
+    "height": 1080,
+    "avg_frame_rate": "180000/15001",
+    "duration": "5.000333",
+    "nb_read_frames": "60",
+    "all_pts_match_source": true,
+    "decode": "pass"
+  },
+  "sha256": {
+    "bin/low_power_detection": "fe5cd020d64de11c58fe3c9ac06666a6e32aceb2bef87d8cb53d37fef70613aa",
+    "video/people_crossing.mp4": "369cdbc4edac0347b4d4abff2db0324cf4f450fabaf1e023a11eebf3356582a1",
+    "models/person_detect.rknn": "662203091285e8554f1a9aa923d3561d08c7ca96edff96302351e6d623c19a23",
+    "/usr/lib/librknnrt.so": "4b6cc575bedf8952b13db4b1190fa3b3d2ac213f00be774ff6ccd19d651970c0",
+    "alert_20261203_112425_245960.mp4": "cc64f5ccbcdc345bcecbd7f9a6884b92df2d7a9e19c4d8da83cec27c86bea197"
+  }
+}

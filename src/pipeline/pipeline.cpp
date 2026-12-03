@@ -2,6 +2,7 @@
  * @file pipeline.cpp
  * @brief Pipeline 全局状态机 + 2×2 合成实现
  *
+ * 调度传统告警与可选的驻车规则，进入 ALERT 后合成画面并写入 MP4。
  * WATCH: 轮询推理结果，检查任意通道是否有人靠近
  * ALERT: RGA 2×2 合成 1280×1080 → MPP 编码 → MP4 录制
  */
@@ -12,10 +13,20 @@
 #include "utils/performance.h"
 
 #include <chrono>
+#include <string_view>
 #include <sys/stat.h>
 #include <utility>
 
 namespace lpd {
+namespace {
+
+// 返回实时驻车观测与录像截止时间共用的单调时钟读数。
+int64_t monotonicMs() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+} // namespace
 
 Pipeline::Pipeline() = default;
 
@@ -26,6 +37,17 @@ Pipeline::~Pipeline() {
 bool Pipeline::initialize(const AppConfig& config) {
     config_ = config;
     LOG_INFO("Pipeline 初始化中...");
+    if (config.parking_event.enabled) {
+        if (config.cameraCount() != 1 || !config.parking_event.valid()) {
+            LOG_ERROR("驻车事件需要单路输入、有效的原图关注区和正数时长");
+            return false;
+        }
+        parking_event_.emplace(config.parking_event);
+        const auto& p = config.parking_event;
+        LOG_INFO("驻车事件 parked=%s zone=[%d,%d,%d,%d] dwell_ms=%d max_gap_ms=%d clip_ms=%d",
+                 p.parked ? "true" : "false", p.left, p.top, p.right, p.bottom,
+                 p.dwell_ms, p.max_gap_ms, p.clip_ms);
+    }
 
     // 1. 采集模块
     capture_ = std::make_unique<CaptureManager>();
@@ -39,6 +61,10 @@ bool Pipeline::initialize(const AppConfig& config) {
         return false;
     }
     LOG_INFO("  [OK] CaptureManager (%d channels)", channel_count_);
+    // 单路文件沿用源时间。传统告警若还依赖实时陀螺仪，则使用本机时钟。
+    use_media_clock_ = channel_count_ == 1 && config.cameras.front().mode == CaptureMode::FILE_MP4 &&
+                       (parking_event_ || !config.gyro_enabled);
+    if (use_media_clock_) LOG_INFO("单路 MP4 告警按源媒体时间计时");
 
     // 2. 推理模块
     inference_ = std::make_unique<InferenceEngine>();
@@ -119,6 +145,7 @@ void Pipeline::stop() {
     if (capture_)       capture_->stopAll();
     if (inference_)     inference_->stop();
     if (state_ == PipelineState::ALERT) exitAlert();
+    parking_recording_end_ms_.reset();
 
     // 4. 停陀螺仪
     if (gyro_reader_)   gyro_reader_->stop();
@@ -157,7 +184,8 @@ void Pipeline::onInferResult(const InferResult& result) {
     if (ch < 0 || ch >= channel_count_) return;
 
     infer_result_count_++;
-    if (!result.tracks.empty()) track_frame_count_++;
+    if (!result.tracks.empty()) 
+        track_frame_count_++;
     for (const auto& kv : result.proximity_states) {
         if (kv.second.area_ratio > max_area_ratio_) {
             max_area_ratio_ = kv.second.area_ratio;
@@ -174,20 +202,44 @@ void Pipeline::onInferResult(const InferResult& result) {
         frame_ready_[ch] = true;
         frames_updated_ = true;
     }
+    // 驻车模式把当前观测直接交给状态机。文件观测须携带源时间。
+    if (parking_event_) {
+        if (result.parking_frame && (!use_media_clock_ || result.media_time_ms)) {
+            const int64_t time_ms = use_media_clock_ ? *result.media_time_ms : monotonicMs();
+            onParkingFrame(*result.parking_frame, time_ms, !result.frame.empty());
+        }
+        return;
+    }
     close_detected_ |= result.alert_triggered;
+    if (use_media_clock_) cycle_media_time_ms_ = result.media_time_ms;
 }
 
 void Pipeline::onInferCycle() {
     if (!running_) return;
     const bool updated = std::exchange(frames_updated_, false);
+    // 实时输入断帧时，已有录像仍按单调时钟到期。文件模式由后续画面推进。
+    if (parking_event_) {
+        if (!use_media_clock_) finishParkingRecording(monotonicMs());
+        return;
+    }
     const bool close = std::exchange(close_detected_, false);
+    // 取用本轮帧时间。没有新帧时，文件告警的保持期暂停推进。
+    const auto media_time_ms = std::exchange(cycle_media_time_ms_, std::nullopt);
+    if (use_media_clock_ && !media_time_ms) return;
+
     const bool shaking = (updated || state_ == PipelineState::ALERT) &&
                          gyro_reader_ && gyro_reader_->isEnabled() && gyro_reader_->isShaking();
-    const auto now = std::chrono::steady_clock::now();
+    using namespace std::chrono;
+    const auto now = media_time_ms
+        ? duration_cast<steady_clock::duration>(milliseconds(*media_time_ms))
+        : steady_clock::now().time_since_epoch();
 
     if (close || shaking) {
         last_trigger_time_ = now;
-        if (state_ == PipelineState::WATCH) enterAlert();
+        if (state_ == PipelineState::WATCH) {
+            if (media_time_ms) LOG_INFO("回放进入告警 media_time_ms=%lld", static_cast<long long>(*media_time_ms));
+            enterAlert();
+        }
     }
     if (state_ != PipelineState::ALERT) return;
 
@@ -195,9 +247,47 @@ void Pipeline::onInferCycle() {
         recorder_->write(composeGrid());
     }
     if (!close && !shaking &&
-        now - last_trigger_time_ >= std::chrono::milliseconds(config_.alert_hold_time_ms)) {
+        now - last_trigger_time_ >= milliseconds(config_.alert_hold_time_ms)) {
+        if (media_time_ms) LOG_INFO("回放退出告警 media_time_ms=%lld", static_cast<long long>(*media_time_ms));
         exitAlert();
     }
+}
+
+void Pipeline::onParkingFrame(const ParkingFrame& frame, int64_t time_ms, bool frame_updated) {
+    // 先处理窗口结束，再判断当前帧。边界帧属于后续时间窗口。
+    finishParkingRecording(time_ms);
+    const auto result = parking_event_->observe(config_.parking_event.parked, time_ms, frame);
+    const auto frame_index = static_cast<long long>(frame.index);
+    const auto timestamp = static_cast<long long>(time_ms);
+    if (result.before != result.after || frame.freshness == ParkingFreshness::FAILED ||
+        std::string_view(result.reason) == "observation_gap") {
+        LOG_INFO("[ParkingEvent] frame=%lld time_ms=%lld %s→%s reason=%s",
+                 frame_index, timestamp, parkingStateName(result.before),
+                 parkingStateName(result.after), result.reason);
+    } else {
+        LOG_DEBUG("[ParkingEvent] frame=%lld time_ms=%lld state=%s reason=%s",
+                  frame_index, timestamp, parkingStateName(result.after), result.reason);
+    }
+    if (result.recording) {
+        const auto& clip = *result.recording;
+        LOG_INFO("[ParkingEvent] recording frame=%lld track=%d begin_ms=%lld end_ms=%lld",
+                 frame_index, clip.track_id, static_cast<long long>(clip.begin_ms),
+                 static_cast<long long>(clip.end_ms));
+        parking_recording_end_ms_ = clip.end_ms;
+        enterAlert();
+    }
+    // 录制区间内的画面继续入队，文件回放用媒体时间写入录像 PTS。
+    if (parking_recording_end_ms_ && frame_updated && recorder_->isRecording()) {
+        const auto media_time_ms = use_media_clock_ ? std::optional<int64_t>{time_ms} : std::nullopt;
+        recorder_->write(composeGrid(), media_time_ms);
+    }
+}
+
+void Pipeline::finishParkingRecording(int64_t time_ms) {
+    if (!parking_recording_end_ms_ || time_ms < *parking_recording_end_ms_) return;
+    LOG_INFO("[ParkingEvent] recording window ended time_ms=%lld", static_cast<long long>(time_ms));
+    parking_recording_end_ms_.reset();
+    exitAlert();
 }
 
 // ================================================================

@@ -25,9 +25,13 @@ namespace lpd {
 
 static bool createOutputDirectory(const std::filesystem::path& path) {
     std::error_code error;
+
+    // std::filesystem::create_directories() 会在目录已存在时返回 false，但不报错。
     std::filesystem::create_directories(path, error);
-    if (!error) return true;
+    if (!error) 
+        return true;
     LOG_ERROR("[Recorder] 创建录像目录失败: %s (%s)", path.string().c_str(), error.message().c_str());
+    
     return false;
 }
 
@@ -42,7 +46,8 @@ bool Recorder::initialize(const AppConfig& config) {
     output_dir_ = config.output_dir;
     drop_policy_ = config.recorder_frame_drop;
 
-    if (!createOutputDirectory(output_dir_)) return false;
+    if (!createOutputDirectory(output_dir_)) 
+        return false;
 
     LOG_INFO("[Recorder] 初始化完成, 输出目录: %s, 丢帧策略: %s", output_dir_.c_str(),
              drop_policy_ == FrameDropPolicy::DROP_OLDEST ? "drop_oldest" : "drop_newest");
@@ -76,6 +81,7 @@ bool Recorder::start() {
         !std::strftime(date_time, sizeof(date_time), "%Y%m%d_%H%M%S", &tm_buf)) {
         return false;
     }
+    
     const auto day_directory = std::filesystem::path(output_dir_) / day;
     if (!createOutputDirectory(day_directory)) return false;
     char filename[64];
@@ -156,7 +162,7 @@ bool Recorder::start() {
     return true;
 }
 
-void Recorder::write(const cv::Mat& composite_frame) {
+void Recorder::write(const cv::Mat& composite_frame, std::optional<int64_t> media_time_ms) {
     if (!is_recording_ || !encode_queue_ || composite_frame.empty()) return;
     const auto receive_time = std::chrono::steady_clock::now();
 
@@ -175,6 +181,7 @@ void Recorder::write(const cv::Mat& composite_frame) {
     EncodeTask task;
     task.frame = frame_to_encode.clone();
     task.receive_time = receive_time;
+    task.media_time_ms = media_time_ms;
 
     // 非阻塞入队（10ms 超时，避免阻塞推理线程）
     if (!encode_queue_->push(std::move(task), 10)) {
@@ -214,8 +221,10 @@ void Recorder::encodeLoop() {
         // MPP 硬件编码 (在独立线程中安全阻塞)
         uint8_t pkt_buf[1024 * 1024];  // 1MB
         int pkt_size = sizeof(pkt_buf);
-        const auto pts = std::chrono::duration_cast<std::chrono::microseconds>(
-            task.receive_time - start_time_).count();
+        // MP4 回放的输出时间戳随源帧推进。实时录制沿用相对接收时间。
+        const auto pts = task.media_time_ms
+            ? *task.media_time_ms * 1000
+            : std::chrono::duration_cast<std::chrono::microseconds>(task.receive_time - start_time_).count();
         int64_t packet_pts;
         int ret = encoder_->encodeFrame(task.frame.data, w, h, pkt_buf, &pkt_size, 0, pts, &packet_pts);
 
@@ -226,6 +235,7 @@ void Recorder::encodeLoop() {
             pkt.data         = pkt_buf;
             pkt.size         = pkt_size;
             pkt.stream_index = video_stream_->index;
+            // 以第一个编码包为原点，片段的时间轴从 0 开始。
             if (frame_index_ == 0) first_pts = packet_pts;
             pkt.pts          = packet_pts - first_pts;
             pkt.dts          = pkt.pts;

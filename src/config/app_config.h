@@ -15,6 +15,8 @@
 #ifndef LOW_POWER_APP_CONFIG_H
 #define LOW_POWER_APP_CONFIG_H
 
+#include "analysis/parking_event.h"
+
 #include <iosfwd>
 #include <string>
 #include <vector>
@@ -107,6 +109,8 @@ public:
     int alert_frame_skip = 1;
     float proximity_area_ratio = 0.12f;
     int alert_hold_time_ms = 2000;  // ALERT→WATCH: 无人靠近持续此时间后退出 (ms)
+    // 启用时使用驻车事件规则和原图关注区。
+    ParkingEventConfig parking_event;
 
     // ================================================================
     // 跟踪器参数 (跳帧越大，max_age/min_hits 应越小)
@@ -174,6 +178,7 @@ private:
     void applyDefaults(bool legacy);
 
     bool loadFromFile(const std::string& path);
+    // 解析并验证 YAML 配置。path 用于定位字段错误，成功时填充当前配置。
     bool loadYaml(std::istream& file, const std::string& path);
 
     std::string trim(const std::string& s);

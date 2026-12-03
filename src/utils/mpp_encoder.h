@@ -55,6 +55,7 @@ public:
     bool isInitialized() const { return initialized_; }
 
 private:
+    // MPP 编码器上下文和相关对象
     MppCtx      ctx_ = nullptr;
     MppApi*     mpi_ = nullptr;
     MppEncCfg   enc_cfg_ = nullptr;
@@ -67,6 +68,8 @@ private:
     int height_ = 0;
     int fps_ = 25;
     int bitrate_ = 2000000;
+    
+    // 编码器类型 (H.264/H.265)
     MppCodingType codec_type_;
     bool initialized_ = false;
 

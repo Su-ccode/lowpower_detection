@@ -1,3 +1,5 @@
+# 配置端侧检测主程序、模块测试和板端安装文件。
+
 cmake_minimum_required(VERSION 3.10)
 project(low_power_detection VERSION 1.0.0 LANGUAGES CXX)
 
@@ -169,7 +171,8 @@ endif()
 
 # ================= 安装 =================
 install(TARGETS low_power_detection DESTINATION bin)
-install(FILES config/default.yaml config/mp4.yaml config/mp4_one.yaml
+# 将驻车示例与其他配置一起发布，板端可直接用 -c 选择。
+install(FILES config/default.yaml config/mp4.yaml config/mp4_one.yaml config/parking_mp4.yaml
         DESTINATION etc/low_power_detection)
 install(FILES thirdparty/licenses/yaml-cpp-LICENSE DESTINATION share/low_power_detection/licenses)
 install(DIRECTORY models/ DESTINATION share/low_power_detection/models

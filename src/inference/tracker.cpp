@@ -20,7 +20,7 @@ void Tracker::reset() {
     next_id_ = 1;
 }
 
-std::vector<Track> Tracker::update(const std::vector<Track>& detections) {
+std::vector<Track> Tracker::update(const std::vector<Track>& detections, bool observed_only) {
     // 1. 基于 IoU 的贪心匹配
     const int n = static_cast<int>(tracked_.size());
     const int m = static_cast<int>(detections.size());
@@ -49,7 +49,8 @@ std::vector<Track> Tracker::update(const std::vector<Track>& detections) {
 
     // 2. 更新匹配到的 track
     for (int t = 0; t < n; ++t) {
-        if (match_for_track[t] >= 0) {
+        tracked_[t].observed = match_for_track[t] >= 0;
+        if (tracked_[t].observed) {
             int j = match_for_track[t];
             tracked_[t].x1 = detections[j].x1;
             tracked_[t].y1 = detections[j].y1;
@@ -70,6 +71,7 @@ std::vector<Track> Tracker::update(const std::vector<Track>& detections) {
             nt.id  = next_id_++;
             nt.age = 1;
             nt.hits = 1;
+            nt.observed = true;
             nt.x1 = detections[j].x1;
             nt.y1 = detections[j].y1;
             nt.x2 = detections[j].x2;
@@ -85,10 +87,10 @@ std::vector<Track> Tracker::update(const std::vector<Track>& detections) {
             [this](const TrackInternal& t) { return t.age <= 0; }),
         tracked_.end());
 
-    // 5. 输出已确认的 track
+    // 常规显示可保留历史轨迹。需要新鲜观测的驻车判定只收本帧匹配的轨迹。
     std::vector<Track> result;
     for (const auto& t : tracked_) {
-        if (t.hits >= config_.min_hits) {
+        if (t.hits >= config_.min_hits && (!observed_only || t.observed)) {
             Track tr;
             tr.track_id   = t.id;
             tr.x1         = t.x1;

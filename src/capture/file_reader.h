@@ -49,7 +49,7 @@ public:
     FileReader(const FileReader&) = delete;
     FileReader& operator=(const FileReader&) = delete;
 
-    /// 打开文件并验证
+    // 打开本地视频并读取原始尺寸与源帧率，配置的输出帧率仅控制送帧速度。
     bool open();
 
     /// 启动读取线程
@@ -67,7 +67,7 @@ public:
     double getFps() const { return fps_; }
 
 private:
-    /// 主循环
+    // 按输出帧率向队列送帧，每帧携带独立推进的源媒体时间。
     void runLoop();
 
     int channel_id_;
@@ -79,6 +79,8 @@ private:
     cv::VideoCapture cap_;
     int width_ = 0;
     int height_ = 0;
+    // 源时间缺失时用源帧率估算，fps_ 独立用于控制送帧间隔。
+    double source_fps_ = 25.0;
     double fps_ = 25.0;
 
     std::atomic<bool> running_{false};

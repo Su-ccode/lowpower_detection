@@ -1,3 +1,5 @@
+// 读取应用的 YAML 配置并校验各模式所需的字段。
+
 #include "config/app_config.h"
 #include "config/yaml_reader.h"
 #include "utils/logger.h"
@@ -133,6 +135,24 @@ bool AppConfig::loadYaml(std::istream& file, const std::string& path) {
         detection.read("proximity_area_ratio", proximity_area_ratio);
         detection.read("alert_hold_time_ms", alert_hold_time_ms);
         detection.rejectUnknown();
+
+        // 驻车配置按单路原图定义关注区，启用后校验矩形和事件时间阈值。
+        auto parking = root.section("parking_event");
+        const auto parking_enabled = parking.read("enabled", parking_event.enabled);
+        parking.read("parked", parking_event.parked);
+        parking.read("dwell_ms", parking_event.dwell_ms);
+        parking.read("max_gap_ms", parking_event.max_gap_ms);
+        parking.read("clip_ms", parking_event.clip_ms);
+        auto zone = parking.section("zone");
+        zone.read("left", parking_event.left);
+        zone.read("top", parking_event.top);
+        zone.read("right", parking_event.right);
+        zone.read("bottom", parking_event.bottom);
+        zone.rejectUnknown();
+        parking.rejectUnknown();
+        if (parking_event.enabled && (!parking_event.valid() || cameras.size() != 1)) {
+            throw parking_enabled.error("parking_event 需要单路输入、有效的原图关注区和正数时长");
+        }
 
         auto tracker = root.section("tracker");
         tracker.read("max_age", tracker_max_age);

@@ -30,9 +30,14 @@ struct DetectBox {
     char class_name[32];
 };
 
+// 保存 NMS 后的模型坐标框和该次推理的完成状态。
 struct DetectResult {
     std::vector<DetectBox> boxes;
     int count = 0;
+    bool succeeded = false;  // 成功解析的空场结果也为 true。
+    // 模型画布大小，用于调用方将检测框回映到原图。
+    int input_width = 0;
+    int input_height = 0;
 };
 
 struct InferenceSample {
@@ -56,8 +61,8 @@ public:
     bool init(const std::string& model_path, int npu_core,
               float conf_thresh, float nms_thresh);
 
-    /// 对 BGR 图像进行推理
-    /// @return 检测到的目标框列表
+    // 对 BGR 图像运行 RKNN 推理并返回模型坐标框。
+    // 调用方用 succeeded 区分推理失败和成功检出的空场。
     DetectResult infer(const cv::Mat& bgr_image, InferenceSample* sample = nullptr);
     bool writeSample(const std::string& directory, const cv::Mat& original,
                      const DetectResult& result, const InferenceSample& sample) const;
@@ -73,8 +78,8 @@ private:
     /// 预处理: BGR → 缩放到模型输入尺寸 → RGB
     bool preprocess(const cv::Mat& bgr, uint8_t* input_buf);
 
-    /// 后处理: 解析输出 → NMS → 坐标映射
-    void postprocess(int img_width, int img_height,
+    // 解析模型输出并将 NMS 后的框写入 result。输出格式可用且解析完成时返回 true。
+    bool postprocess(int img_width, int img_height,
                      const std::vector<void*>& outputs,
                      DetectResult& result);
 

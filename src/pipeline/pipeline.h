@@ -27,6 +27,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <optional>
 
 namespace lpd {
 
@@ -35,6 +36,7 @@ enum class PipelineState {
     ALERT,   // 高帧率报警 + 2×2 合成录像
 };
 
+// 管理采集、推理、告警和录像。推理线程串行推进运行中的告警状态。
 class Pipeline {
 public:
     Pipeline();
@@ -59,9 +61,18 @@ public:
     float getMaxAreaRatio() const { return max_area_ratio_; }
 
 private:
-    /// 接收推理结果回调
+    // 接收推理结果，更新画面，并根据配置选择对应的告警规则。
     void onInferResult(const InferResult& result);
+
+    // 在一批推理回调结束后结算告警保持期。实时输入的录像到期也在这里检查。
     void onInferCycle();
+
+    // 用本帧观测推进驻车事件，并按当前时间轴处理录像窗口。
+    // frame_updated 表示本次回调已提供可供录像使用的画面。
+    void onParkingFrame(const ParkingFrame& frame, int64_t time_ms, bool frame_updated);
+
+    // 到达录像窗口右端时停止录制。time_ms 与录像请求使用同一时间轴。
+    void finishParkingRecording(int64_t time_ms);
 
     /// 进入 ALERT
     void enterAlert();
@@ -86,7 +97,14 @@ private:
 
     // 全局状态
     PipelineState state_ = PipelineState::WATCH;
-    std::chrono::steady_clock::time_point last_trigger_time_;
+    // 最近一次传统告警触发的时间。整个运行期使用初始化时选定的时钟。
+    std::chrono::steady_clock::duration last_trigger_time_{};
+    bool use_media_clock_ = false;
+    // 仅记录当前推理周期收到的媒体时间，空闲周期保留原告警时刻。
+    std::optional<int64_t> cycle_media_time_ms_;
+    std::optional<ParkingEvent> parking_event_;
+    // 活跃驻车录像窗口的右端点。事件布防状态由 parking_event_ 独立管理。
+    std::optional<int64_t> parking_recording_end_ms_;
     bool close_detected_ = false;
     bool frames_updated_ = false;
     int alert_count_ = 0;

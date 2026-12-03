@@ -9,10 +9,13 @@
 #ifndef LOW_POWER_TYPES_H
 #define LOW_POWER_TYPES_H
 
+#include "analysis/parking_event.h"
+
 #include <opencv2/opencv.hpp>
 #include <string>
 #include <vector>
 #include <map>
+#include <optional>
 #include <cstdint>
 
 namespace lpd {
@@ -67,6 +70,8 @@ struct ChannelFrame {
     cv::Mat frame;                  // BGR 图像 (cv::Mat 引用计数, 轻量拷贝)
     int64_t timestamp_ms = 0;       // 采集时间戳 (epoch ms)
     int64_t frame_index = 0;        // 帧序号 (单调递增)
+    // 文件首帧起算的媒体时间，循环回放时继续累计。实时输入留空。
+    std::optional<int64_t> media_time_ms;
 };
 
 /// 推理模块输出 (供 Pipeline 使用)
@@ -78,6 +83,10 @@ struct InferResult {
     std::map<int, BehaviorResult> behaviors;    // key=track_id
     bool alert_triggered = false;                // 是否触发了 ALERT
     int64_t timestamp_ms = 0;
+    // 沿用本帧的媒体时间。缓存推理时，时间仍指向当前帧。
+    std::optional<int64_t> media_time_ms;
+    // 驻车模式下的逐帧观测，携带新鲜度和原图坐标。
+    std::optional<ParkingFrame> parking_frame;
 };
 
 /// 推流任务 (Pipeline → 推流线程)

@@ -161,11 +161,9 @@ void InferenceEngine::inferLoop() {
         // ============================================================
         // Phase 1: 收集所有通道的帧，按模式决定是否跳帧
         // ============================================================
+        // 保留采集帧和时间信息，等待本轮推理或缓存绘制完成。
         struct InferTask {
-            int channel_id;
-            int64_t timestamp_ms;
-            int frame_index;
-            cv::Mat original_frame;
+            ChannelFrame frame;
             std::future<DetectResult> future;
             bool use_cached = false;
             DetectResult cached_result;
@@ -195,52 +193,22 @@ void InferenceEngine::inferLoop() {
             bool do_skip = (skip_interval > 1) && ctx.has_cached_result
                            && (ctx.frame_count % skip_interval != 0);
 
-            if (is_alert) {
-                // ---- ALERT 模式: 每帧都回调，复用检测框 ----
-                if (do_skip) {
-                    InferTask task;
-                    task.channel_id     = ch;
-                    task.timestamp_ms   = cframe.timestamp_ms;
-                    task.frame_index    = cframe.frame_index;
-                    task.original_frame = cframe.frame;
-                    task.use_cached     = true;
-                    task.cached_result  = ctx.last_detect_result;
-                    tasks.push_back(std::move(task));
-                } else {
-                    int det_idx = rr_counter_.fetch_add(1, std::memory_order_relaxed) % num_detectors_;
-                    auto future = infer_pool_->submit(
-                        [this, det_idx, ch, index = cframe.frame_index, frame = cframe.frame]() {
-                            return inferFrame(det_idx, ch, index, frame);
-                        });
-                    InferTask task;
-                    task.channel_id     = ch;
-                    task.timestamp_ms   = cframe.timestamp_ms;
-                    task.frame_index    = cframe.frame_index;
-                    task.original_frame = cframe.frame;
-                    task.use_cached     = false;
-                    task.future         = std::move(future);
-                    tasks.push_back(std::move(task));
-                }
+            // WATCH 跳帧不回调，ALERT 跳帧沿用检测结果并保留当前帧的时间。
+            if (do_skip && !is_alert) continue;
+
+            InferTask task;
+            task.frame = std::move(cframe);
+            task.use_cached = do_skip;
+            if (do_skip) {
+                task.cached_result = ctx.last_detect_result;
             } else {
-                // ---- WATCH 模式: 仅推理帧回调，跳帧直接丢弃 ----
-                if (do_skip) {
-                    // 帧已从 buffer 消费，不做任何处理 (不推理、不回调)
-                    continue;
-                }
                 int det_idx = rr_counter_.fetch_add(1, std::memory_order_relaxed) % num_detectors_;
-                auto future = infer_pool_->submit(
-                    [this, det_idx, ch, index = cframe.frame_index, frame = cframe.frame]() {
+                task.future = infer_pool_->submit(
+                    [this, det_idx, ch, index = task.frame.frame_index, frame = task.frame.frame]() {
                         return inferFrame(det_idx, ch, index, frame);
                     });
-                InferTask task;
-                task.channel_id     = ch;
-                task.timestamp_ms   = cframe.timestamp_ms;
-                task.frame_index    = cframe.frame_index;
-                task.original_frame = cframe.frame;
-                task.use_cached     = false;
-                task.future         = std::move(future);
-                tasks.push_back(std::move(task));
             }
+            tasks.push_back(std::move(task));
         }
 
         // ============================================================
@@ -250,15 +218,10 @@ void InferenceEngine::inferLoop() {
         // ============================================================
 
         for (auto& task : tasks) {
-            int ch = task.channel_id;
+            const auto& cframe = task.frame;
+            int ch = cframe.channel_id;
             if (ch < 0 || ch >= static_cast<int>(channel_ctxs_.size())) continue;
             auto& ctx = channel_ctxs_[ch];
-
-            ChannelFrame cframe;
-            cframe.channel_id   = task.channel_id;
-            cframe.timestamp_ms = task.timestamp_ms;
-            cframe.frame_index  = task.frame_index;
-            cframe.frame        = task.original_frame;
 
             if (task.use_cached) {
                 // ---- ALERT 跳帧: 只画框，不更新 tracker/proximity ----
@@ -268,18 +231,24 @@ void InferenceEngine::inferLoop() {
                 InferResult result;
                 result.channel_id       = ch;
                 result.timestamp_ms     = cframe.timestamp_ms;
+                result.media_time_ms    = cframe.media_time_ms;
                 result.frame            = drawBoxesOnly(cframe.frame, det);
                 result.tracks           = ctx.last_full_result.tracks;
                 result.proximity_states = ctx.last_full_result.proximity_states;
                 result.behaviors        = ctx.last_full_result.behaviors;
                 result.alert_triggered  = ctx.last_full_result.alert_triggered;
+                // 缓存框可用于画面显示，驻车计时只消费新鲜推理结果。
+                if (config_.parking_event.enabled) {
+                    result.parking_frame = ParkingFrame{cframe.frame_index, ParkingFreshness::CACHED, {}};
+                }
 
                 if (result_cb_) result_cb_(result);
             } else {
                 // ---- 完整推理: NPU 检测 → 后处理 ----
                 DetectResult det = task.future.get();
                 ctx.last_detect_result = det;
-                ctx.has_cached_result = true;
+                // 本帧失败时让下一帧重新推理，缩短连续缺少新鲜观测的时间。
+                ctx.has_cached_result = det.succeeded || !config_.parking_event.enabled;
 
                 InferResult result = processResult(cframe, det);
 
@@ -318,6 +287,16 @@ InferResult InferenceEngine::processResult(const ChannelFrame& cframe,
     InferResult result;
     result.channel_id   = cframe.channel_id;
     result.timestamp_ms = cframe.timestamp_ms;
+    result.media_time_ms = cframe.media_time_ms;
+    if (config_.parking_event.enabled) {
+        result.parking_frame = ParkingFrame{cframe.frame_index,
+                                            det.succeeded ? ParkingFreshness::FRESH : ParkingFreshness::FAILED, {}};
+        // 失败时保留跟踪历史，由后续有效观测的时间差判断候选是否连续。
+        if (!det.succeeded) {
+            result.frame = drawBoxesOnly(cframe.frame, det);
+            return result;
+        }
+    }
 
     int ch = cframe.channel_id;
     if (ch < 0 || ch >= static_cast<int>(channel_ctxs_.size())) return result;
@@ -352,7 +331,17 @@ InferResult InferenceEngine::processResult(const ChannelFrame& cframe,
     }
 
     // Step 2: 跟踪
-    std::vector<Track> tracks = ctx.tracker->update(detections);
+    // 驻车规则只使用本帧实际匹配到的轨迹，停留累计基于新鲜人员框。
+    std::vector<Track> tracks = ctx.tracker->update(detections, config_.parking_event.enabled);
+    // 关注区使用原图坐标，先把模型画布上的人员框回映。
+    if (result.parking_frame) {
+        auto& people = result.parking_frame->people;
+        people.reserve(tracks.size());
+        for (const auto& track : tracks) {
+            people.push_back(mapParkingBox({track.track_id, track.x1, track.y1, track.x2, track.y2},
+                                          det.input_width, det.input_height, cframe.frame.cols, cframe.frame.rows));
+        }
+    }
 
     // Step 3: 靠近判断
     auto proximity_states = ctx.proximity->update(tracks);

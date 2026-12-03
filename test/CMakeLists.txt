@@ -57,6 +57,10 @@ add_executable(test_config test_config.cpp)
 target_link_libraries(test_config PRIVATE lpd_config)
 add_test(NAME config COMMAND test_config "${PROJECT_ROOT}/config")
 
+# 驻车状态机测试只编译规则模块，可独立验证观测序列。
+add_executable(test_parking_event test_parking_event.cpp ${PROJECT_SRC_DIR}/analysis/parking_event.cpp)
+add_test(NAME parking_event COMMAND test_parking_event)
+
 add_lpd_test(test_capture)
 add_lpd_test(test_encoder)
 add_lpd_test(test_inference)
