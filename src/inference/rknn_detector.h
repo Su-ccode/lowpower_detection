@@ -38,6 +38,7 @@ struct DetectResult {
     // 模型画布大小，用于调用方将检测框回映到原图。
     int input_width = 0;
     int input_height = 0;
+    const char* preprocess_backend = "-";  // 静态名称，用于实验的实际路径记录。
 };
 
 struct InferenceSample {
@@ -75,8 +76,8 @@ public:
     bool isReady() const { return initialized_; }
 
 private:
-    /// 预处理: BGR → 缩放到模型输入尺寸 → RGB
-    bool preprocess(const cv::Mat& bgr, uint8_t* input_buf);
+    // 写入模型 RGB 画布。返回实际使用的后端名称，失败时返回空指针。
+    const char* preprocess(const cv::Mat& bgr, uint8_t* input_buf);
 
     // 解析模型输出并将 NMS 后的框写入 result。输出格式可用且解析完成时返回 true。
     bool postprocess(int img_width, int img_height,

@@ -13,6 +13,8 @@
 
 #include "inference/rknn_detector.h"
 #include "utils/rga_helper.h"
+#include "utils/frame_trace.h"
+#include "utils/logger.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -22,8 +24,41 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <sstream>
 
 namespace lpd {
+namespace {
+
+// 打印某次查询返回的张量描述，保留布局、元素类型和量化字段的原始枚举值。
+void logTensorAttr(int core, const char* scope, const char* direction, const rknn_tensor_attr& attr) {
+    std::ostringstream shape;
+    for (uint32_t i = 0; i < std::min<uint32_t>(attr.n_dims, RKNN_MAX_DIMS); ++i) {
+        if (i) shape << ',';
+        shape << attr.dims[i];
+    }
+    LOG_INFO("[RknnTensor] core=%d scope=%s io=%s index=%u ret=0 dims=[%s] rank=%u "
+             "fmt=%s fmt_id=%d type=%s type_id=%d qnt_type=%d fl=%d zp=%d scale=%.9g "
+             "elems=%u size=%u w_stride=%u size_with_stride=%u name=%.*s",
+             core, scope, direction, attr.index, shape.str().c_str(), attr.n_dims,
+             get_format_string(attr.fmt), int(attr.fmt), get_type_string(attr.type), int(attr.type),
+             int(attr.qnt_type), int(attr.fl), attr.zp, double(attr.scale), attr.n_elems,
+             attr.size, attr.w_stride, attr.size_with_stride, int(sizeof(attr.name)), attr.name);
+}
+
+// 查询设备原生布局。部分 Runtime 可能拒绝该查询，保留返回码即可继续普通推理。
+void logNativeAttr(rknn_context context, int core, const char* direction, rknn_query_cmd command,
+                   uint32_t index) {
+    rknn_tensor_attr attr{};
+    attr.index = index;
+    const int ret = rknn_query(context, command, &attr, sizeof(attr));
+    if (ret != RKNN_SUCC) {
+        LOG_WARN("[RknnTensor] core=%d scope=native io=%s index=%u ret=%d", core, direction, index, ret);
+        return;
+    }
+    logTensorAttr(core, "native", direction, attr);
+}
+
+}  // namespace
 
 // ================================================================
 // 构造函数 / 析构函数
@@ -132,6 +167,19 @@ bool RknnDetector::init(const std::string& model_path, int npu_core,
         }
     }
 
+    if (frameTraceEnabled()) {
+        LOG_INFO("[RknnTensor] core=%d scope=count inputs=%u outputs=%u",
+                 npu_core_, io_num_.n_input, io_num_.n_output);
+        for (uint32_t i = 0; i < io_num_.n_input; ++i) {
+            logTensorAttr(npu_core_, "model", "input", input_attrs_[i]);
+            logNativeAttr(ctx_, npu_core_, "input", RKNN_QUERY_NATIVE_INPUT_ATTR, i);
+        }
+        for (uint32_t i = 0; i < io_num_.n_output; ++i) {
+            logTensorAttr(npu_core_, "model", "output", output_attrs_[i]);
+            logNativeAttr(ctx_, npu_core_, "output", RKNN_QUERY_NATIVE_OUTPUT_ATTR, i);
+        }
+    }
+
     // 6. 提取模型输入尺寸
     if (input_attrs_[0].fmt == RKNN_TENSOR_NCHW) {
         model_channel_ = input_attrs_[0].dims[1];
@@ -169,10 +217,13 @@ DetectResult RknnDetector::infer(const cv::Mat& bgr_image, InferenceSample* samp
     int img_height = bgr_image.rows;
 
     // ---- 预处理 ----
-    if (!preprocess(bgr_image, input_buffer_)) {
+    const char* backend = preprocess(bgr_image, input_buffer_);
+    if (!backend) {
         fprintf(stderr, "[RknnDetector] 预处理失败\n");
         return result;
     }
+
+    result.preprocess_backend = backend;
 
     // ---- 设置输入 ----
     rknn_input inputs[1];
@@ -286,7 +337,7 @@ bool RknnDetector::writeSample(const std::string& directory, const cv::Mat& orig
 // 预处理: BGR 任意分辨率 → 模型输入 (640×640 RGB)
 // ================================================================
 
-bool RknnDetector::preprocess(const cv::Mat& bgr, uint8_t* input_buf) {
+const char* RknnDetector::preprocess(const cv::Mat& bgr, uint8_t* input_buf) {
     int img_w = bgr.cols, img_h = bgr.rows;
     int mw = model_width_, mh = model_height_;
 
@@ -302,7 +353,7 @@ bool RknnDetector::preprocess(const cv::Mat& bgr, uint8_t* input_buf) {
             cv::Mat resized_rgb(mh, mw, CV_8UC3);
             if (rga.cvtColor(resized_bgr, resized_rgb, cv::COLOR_BGR2RGB)) {
                 std::memcpy(input_buf, resized_rgb.data, rgb_bytes);
-                return true;
+                return "RGA";
             }
         }
     }
@@ -318,7 +369,7 @@ bool RknnDetector::preprocess(const cv::Mat& bgr, uint8_t* input_buf) {
     cv::Mat rgb;
     cv::cvtColor(img, rgb, cv::COLOR_BGR2RGB);
     std::memcpy(input_buf, rgb.data, rgb_bytes);
-    return true;
+    return "OpenCV";
 }
 
 // ================================================================

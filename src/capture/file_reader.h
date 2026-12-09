@@ -3,7 +3,7 @@
  * @brief MP4 文件读取器 — 适用于本地视频文件输入
  *
  * 使用 OpenCV VideoCapture 读取本地 MP4 文件。
- * 与 StreamLoader (RTSP/V4L2) 接口一致，均输出 ChannelFrame 到 FrameBuffer。
+ * 与 StreamLoader (RTSP/V4L2) 接口一致，通过 InputAdapter 和 FrameHub 发布公共 BGR 帧。
  *
  * 使用场景:
  *   - 离线测试: 用录制好的 MP4 模拟 4 路摄像头输入
@@ -14,7 +14,7 @@
 #define LOW_POWER_FILE_READER_H
 
 #include "utils/types.h"
-#include "utils/frame_buffer.h"
+#include "capture/input_adapter.h"
 #include "config/app_config.h"
 
 #include <string>
@@ -67,14 +67,13 @@ public:
     int getHeight() const { return height_; }
     double getFps() const { return fps_; }
 
-    // 在采集开始前设置帧旁路，回调在采集线程中执行。
-    void setFrameObserver(CaptureFrameObserver observer) { frame_observer_ = std::move(observer); }
+    // 在采集开始前设置帧旁路，FrameHub 在采集线程执行旁路回调。
+    void setFrameObserver(CaptureFrameObserver observer) { adapter_.setObserver(std::move(observer)); }
 
     // 在非循环文件到达结尾时通知录像分支消费完剩余帧。
     void setEofObserver(std::function<void()> observer) { eof_observer_ = std::move(observer); }
 
 private:
-    CaptureFrameObserver frame_observer_;
     std::function<void()> eof_observer_;
     // 按输出帧率向队列送帧，每帧携带独立推进的源媒体时间。
     void runLoop();
@@ -83,7 +82,7 @@ private:
     std::string file_path_;
     int target_fps_;
     bool loop_;
-    FrameBuffer<ChannelFrame>* output_buffer_;  // 不拥有
+    InputAdapter adapter_;
 
     cv::VideoCapture cap_;
     int width_ = 0;

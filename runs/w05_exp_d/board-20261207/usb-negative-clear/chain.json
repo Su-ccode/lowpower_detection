@@ -1,0 +1,165 @@
+{
+  "negotiated": [
+    {
+      "width": "1280",
+      "height": "720",
+      "fourcc": "MJPG",
+      "fps": "30.000000",
+      "planes": "1",
+      "node": "/dev/video20"
+    }
+  ],
+  "stages": {
+    "dqbuf": 291,
+    "handoff_owned": 291,
+    "qbuf": 291,
+    "publish": 290,
+    "infer": 287
+  },
+  "encoder_messages": [],
+  "result_counts": {
+    "fresh": 287
+  },
+  "capture_modules": {
+    "stb_JPEG_OpenCV_BGR": 291
+  },
+  "preprocess_modules": {
+    "RGA": 287
+  },
+  "capture_receive": {
+    "samples": 291,
+    "span_ms": 14560.313753000011,
+    "fps": 19.917153223449482,
+    "p50_ms": 51.892985,
+    "p95_ms": 51.983692,
+    "max_gap_ms": 53.110387,
+    "non_increasing": 0
+  },
+  "fresh_by_epoch": {
+    "usb:0/0/1": {
+      "samples": 287,
+      "span_ms": 14360.0,
+      "fps": 19.91643454038997,
+      "p50_ms": 52.0,
+      "p95_ms": 52.0,
+      "max_gap_ms": 53.0,
+      "non_increasing": 0
+    }
+  },
+  "usb_sequence_gaps": {
+    "usb:0/0/1": {
+      "missing": 0,
+      "repeated_or_reversed": 0
+    }
+  },
+  "usb_take_return_violations": [],
+  "usb_take_return_example": [
+    {
+      "stage": "dqbuf",
+      "source_id": "usb:0",
+      "camera_id": "0",
+      "source_epoch": "1",
+      "frame_id": "0",
+      "index": "0",
+      "recv_ns": "1763824685826",
+      "trace_ns": "1763824701867",
+      "source_us": "1763772539",
+      "clock": "v4l2_monotonic",
+      "timeline_ms": "1763824",
+      "width": "0",
+      "height": "0",
+      "format": "-",
+      "stride": "0",
+      "owner": "-",
+      "result": "-",
+      "module": "-",
+      "seq": "0",
+      "buf": "0",
+      "flags": "0x12001",
+      "raw_wh": "1280x720",
+      "raw_fourcc": "0x47504a4d",
+      "planes": "0:0:103316"
+    },
+    {
+      "stage": "handoff_owned",
+      "source_id": "usb:0",
+      "camera_id": "0",
+      "source_epoch": "1",
+      "frame_id": "0",
+      "index": "0",
+      "recv_ns": "1763824685826",
+      "trace_ns": "1763847033342",
+      "source_us": "1763772539",
+      "clock": "v4l2_monotonic",
+      "timeline_ms": "1763824",
+      "width": "1280",
+      "height": "720",
+      "format": "BGR24",
+      "stride": "3840",
+      "owner": "app_refcount",
+      "result": "ok",
+      "module": "stb_JPEG_OpenCV_BGR",
+      "seq": "0",
+      "buf": "0",
+      "flags": "0x12001",
+      "raw_wh": "1280x720",
+      "raw_fourcc": "0x47504a4d",
+      "planes": "0:0:103316"
+    },
+    {
+      "stage": "qbuf",
+      "source_id": "usb:0",
+      "camera_id": "0",
+      "source_epoch": "1",
+      "frame_id": "0",
+      "index": "0",
+      "recv_ns": "1763824685826",
+      "trace_ns": "1763847110924",
+      "source_us": "1763772539",
+      "clock": "v4l2_monotonic",
+      "timeline_ms": "1763824",
+      "width": "1280",
+      "height": "720",
+      "format": "BGR24",
+      "stride": "3840",
+      "owner": "app_refcount",
+      "result": "ok",
+      "module": "-",
+      "seq": "0",
+      "buf": "0",
+      "flags": "0x12001",
+      "raw_wh": "1280x720",
+      "raw_fourcc": "0x47504a4d",
+      "planes": "0:0:103316"
+    },
+    {
+      "stage": "publish",
+      "source_id": "usb:0",
+      "camera_id": "0",
+      "source_epoch": "1",
+      "frame_id": "0",
+      "index": "0",
+      "recv_ns": "1763824685826",
+      "trace_ns": "1763847128133",
+      "source_us": "1763772539",
+      "clock": "v4l2_monotonic",
+      "timeline_ms": "1763824",
+      "width": "1280",
+      "height": "720",
+      "format": "BGR24",
+      "stride": "3840",
+      "owner": "app_refcount",
+      "result": "-",
+      "module": "-",
+      "seq": "0",
+      "buf": "0",
+      "flags": "0x12001",
+      "raw_wh": "1280x720",
+      "raw_fourcc": "0x47504a4d",
+      "planes": "0:0:103316"
+    }
+  ],
+  "events": [],
+  "same_usb_mode": true,
+  "passed": true
+}

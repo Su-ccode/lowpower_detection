@@ -48,6 +48,15 @@ ParkingDecision ParkingEvent::observe(bool parked, int64_t time_ms, const Parkin
         return ParkingDecision{before, state_, reason, recording};
     };
 
+    // 重连与循环回放切断观测连续性。新 epoch 必须重新累计停留。
+    if (!frame.source_key.source_id.empty() &&
+        (!epoch_ || !epoch_->sameEpoch(frame.source_key))) {
+        epoch_ = frame.source_key;
+        candidates_.clear();
+        last_fresh_ms_.reset();
+        recording_end_ms_.reset();
+        state_ = ParkingState::IDLE;
+    }
     if (!parked) {
         candidates_.clear();
         state_ = ParkingState::IDLE;
@@ -78,13 +87,16 @@ ParkingDecision ParkingEvent::observe(bool parked, int64_t time_ms, const Parkin
     bool restarted = false;
     bool continued = false;
     for (int id : present) {
-        Candidate candidate{time_ms, time_ms};
+        Candidate candidate{time_ms, time_ms, 1, 0};
         const auto previous = candidates_.find(id);
         if (previous != candidates_.end()) {
-            if (time_ms - previous->second.last_ms > config_.max_gap_ms) {
+            const auto gap_ms = time_ms - previous->second.last_ms;
+            if (gap_ms > config_.max_gap_ms) {
                 restarted = true;
             } else {
                 candidate.first_ms = previous->second.first_ms;
+                candidate.observations = previous->second.observations + 1;
+                candidate.max_gap_ms = std::max(previous->second.max_gap_ms, gap_ms);
                 continued = true;
             }
         }
@@ -100,9 +112,12 @@ ParkingDecision ParkingEvent::observe(bool parked, int64_t time_ms, const Parkin
     if (recording_end_ms_ && time_ms < *recording_end_ms_) return decision("recording_in_progress");
 
     recording_end_ms_ = time_ms + config_.clip_ms;
+    const auto& dwell = candidates_.at(*qualified);
+    const ParkingRecording recording{*qualified, frame.index, time_ms, *recording_end_ms_,
+                                     frame.source_key, dwell.first_ms, dwell.observations, dwell.max_gap_ms};
     candidates_.clear();
     state_ = ParkingState::TRIGGERED;
-    return decision("dwell_reached", ParkingRecording{*qualified, frame.index, time_ms, *recording_end_ms_});
+    return decision("dwell_reached", recording);
 }
 
 } // namespace lpd

@@ -73,8 +73,8 @@ private:
     // 并行提交检测，随后按通道处理结果并回调。复用结果携带当前帧时间。
     // Phase 1 并行 NPU 检测 → Phase 2 串行后处理
     void inferLoop();
-    DetectResult inferFrame(int detector_index, int channel, int64_t frame_index,
-                            const cv::Mat& frame);
+    // 推理一帧。启用单路采样时，用同一公共帧写入像素、推理结果和来源。
+    DetectResult inferFrame(int detector_index, const ChannelFrame& frame);
 
     // 对当前采集帧和检测结果执行跟踪、行为分析和画框。
     // 驻车模式还返回原图坐标中的新鲜观测或推理失败标记。
@@ -89,6 +89,9 @@ private:
     AppConfig config_;
     CaptureManager* capture_ = nullptr;  // 不拥有
     std::string sample_dir_;
+    bool sample_first_detection_ = false;
+    // 自动采样只允许一路。每次提交后的 future 会在下一次提交前取回。
+    bool sample_saved_ = false;
 
     // 多 NPU 检测器池（每个 NPU 核心一个实例）
     static constexpr int MAX_NPU_CORES = 3;
@@ -103,6 +106,7 @@ private:
         std::unique_ptr<ProximityMonitor> proximity;
         std::unique_ptr<BehaviorAnalyzer> behavior;
         int frame_count = 0;
+        std::optional<SourceFrameKey> source_epoch;
         DetectResult last_detect_result;  // 缓存最近一次检测结果 (用于跳帧画框)
         InferResult last_full_result;     // 缓存最近一次完整推理结果 (跳帧复用 track/alert 状态)
         bool has_cached_result = false;

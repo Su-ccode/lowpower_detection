@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# @file build.sh
+# @brief RK3588 交叉构建脚本
+#
+# 配置交叉编译和可选测试，并生成可独立验收的板端发布目录。
+
 set -euo pipefail
 shopt -s nullglob
 
@@ -88,7 +93,8 @@ for limit in GLIBC_2.35 GLIBCXX_3.4.30; do
     fi
 done
 
-RELEASE_ROOT="${PROJECT_DIR}/release"
+# 实验可在独立发布目录验收，保留既有板端发布包。
+RELEASE_ROOT="${RELEASE_ROOT:-${PROJECT_DIR}/release}"
 RELEASE_DIR="${RELEASE_ROOT}/lowpower_detection"
 mkdir -p -- "${RELEASE_ROOT}"
 WORK_DIR=$(mktemp -d "${RELEASE_ROOT}/.stage.XXXXXX")
@@ -111,9 +117,13 @@ install -m 0644 -- "${RUNTIME_LIBS[@]}" "${STAGE_DIR}/lib/"
 install -m 0644 -- "${PROJECT_DIR}"/config/*.{yaml,yml,config} "${STAGE_DIR}/config/"
 install -m 0644 -- "${PROJECT_DIR}"/models/*.rknn "${STAGE_DIR}/models/"
 install -m 0644 -- "${PROJECT_DIR}/LICENSE" "${PROJECT_DIR}"/thirdparty/licenses/* "${STAGE_DIR}/licenses/"
+install -m 0644 -- "${PROJECT_DIR}/thirdparty/stb_image/LICENSE" "${STAGE_DIR}/licenses/stb-image-LICENSE"
 
 if [[ "${BUILD_TESTS}" == ON ]]; then
     install -d -- "${STAGE_DIR}/tests"
+    install -d -- "${STAGE_DIR}/experiments/w05_d"
+    install -m 0755 -- "${PROJECT_DIR}"/test/{run_w04_exp04_on_board.sh,run_w05_exp_d_on_board.sh,report_w05_exp_d.py} \
+        "${STAGE_DIR}/experiments/w05_d/"
     for test_binary in "${BUILD_DIR}"/test/test_*; do
         if [[ -f "${test_binary}" && -x "${test_binary}" ]]; then
             install -m 0755 -- "${test_binary}" "${STAGE_DIR}/tests/"

@@ -1,4 +1,7 @@
-# 配置端侧检测主程序、模块测试和板端安装文件。
+# @file CMakeLists.txt
+# @brief 端侧检测项目的构建入口
+#
+# 配置检测主程序、模块测试和板端安装文件。
 
 cmake_minimum_required(VERSION 3.10)
 project(low_power_detection VERSION 1.0.0 LANGUAGES CXX)
@@ -85,6 +88,7 @@ list(APPEND OPENCV_LIBS ${OPENCV_IMGPROC} ${OPENCV_VIDEOIO})
 include_directories(
     ${PROJECT_ROOT}
     ${PROJECT_SRC_DIR}
+    ${PROJECT_ROOT}/thirdparty/stb_image
     ${RKNN_PATH}/include
     ${MPP_PATH}/include
     ${RGA_PATH}/include
@@ -173,6 +177,7 @@ endif()
 install(TARGETS low_power_detection DESTINATION bin)
 # 将驻车示例与其他配置一起发布，板端可直接用 -c 选择。
 install(FILES config/default.yaml config/mp4.yaml config/mp4_one.yaml config/parking_mp4.yaml
+              config/parking_usb_exp_d.yaml
         DESTINATION etc/low_power_detection)
 install(FILES thirdparty/licenses/yaml-cpp-LICENSE DESTINATION share/low_power_detection/licenses)
 install(DIRECTORY models/ DESTINATION share/low_power_detection/models

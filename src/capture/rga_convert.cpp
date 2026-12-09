@@ -1,11 +1,25 @@
+/**
+ * @file rga_convert.cpp
+ * @brief V4L2 像素转换实现
+ *
+ * 按协商格式读取有效负载，将 MJPG 或原始像素转换到应用的 BGR 工作区。
+ */
+
 #include "capture/rga_convert.h"
 #include "utils/logger.h"
 
 #include <cstring>
+#include <limits>
+#include <memory>
 #include <linux/videodev2.h>
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
 #include "im2d.h"
+
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_JPEG
+#define STBI_NO_STDIO
+#include "stb_image.h"
 
 namespace lpd {
 namespace {
@@ -18,23 +32,38 @@ bool validOutput(const BgrFrame* output) {
     return output->size >= static_cast<size_t>(output->stride) * output->height;
 }
 
-int softwareConvertToBgr(const CapturedFrame& frame, BgrFrame* output) {
+// CPU 路径读取已在入口验证过的行范围。调用期间驱动缓冲仍由本线程借用。
+int softwareConvertToBgr(const CapturedFrame& frame, BgrFrame* output, size_t stride,
+                         const char** backend) {
     if (!validOutput(output) || frame.plane_count == 0 || !frame.planes[0].data) return -1;
 
     const uint8_t* data = frame.planes[0].data + frame.planes[0].data_offset;
     cv::Mat converted;
     if (frame.pixel_format == V4L2_PIX_FMT_NV12) {
         cv::Mat nv12(frame.height + frame.height / 2, frame.width, CV_8UC1,
-                     const_cast<uint8_t*>(data), frame.planes[0].stride);
+                     const_cast<uint8_t*>(data), stride);
         cv::cvtColor(nv12, converted, cv::COLOR_YUV2BGR_NV12);
     } else if (frame.pixel_format == V4L2_PIX_FMT_YUYV) {
         cv::Mat yuyv(frame.height, frame.width, CV_8UC2,
-                     const_cast<uint8_t*>(data), frame.planes[0].stride);
+                     const_cast<uint8_t*>(data), stride);
         cv::cvtColor(yuyv, converted, cv::COLOR_YUV2BGR_YUYV);
     } else if (frame.pixel_format == V4L2_PIX_FMT_BGR24) {
         cv::Mat bgr(frame.height, frame.width, CV_8UC3,
-                    const_cast<uint8_t*>(data), frame.planes[0].stride);
+                    const_cast<uint8_t*>(data), stride);
         converted = bgr.clone();
+    } else if (frame.pixel_format == V4L2_PIX_FMT_MJPEG) {
+        const auto& plane = frame.planes[0];
+        const size_t bytes = plane.bytes_used - plane.data_offset;
+        if (bytes > static_cast<size_t>(std::numeric_limits<int>::max())) return -1;
+        const int length = static_cast<int>(bytes);
+        int width = 0, height = 0, channels = 0;
+        // 核对 JPEG 头与协商尺寸，避免为异常负载分配不受控大小的图像。
+        if (!stbi_info_from_memory(data, length, &width, &height, &channels) ||
+            width != static_cast<int>(frame.width) || height != static_cast<int>(frame.height)) return -1;
+        std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> rgb(
+            stbi_load_from_memory(data, length, &width, &height, &channels, 3), stbi_image_free);
+        if (!rgb) return -1;
+        cv::cvtColor(cv::Mat(height, width, CV_8UC3, rgb.get()), converted, cv::COLOR_RGB2BGR);
     } else {
         return -1;
     }
@@ -46,12 +75,14 @@ int softwareConvertToBgr(const CapturedFrame& frame, BgrFrame* output) {
                     resized.ptr(static_cast<int>(y)),
                     static_cast<size_t>(output->width) * 3);
     }
+    if (backend) *backend = frame.pixel_format == V4L2_PIX_FMT_MJPEG ? "stb_JPEG_OpenCV_BGR" : "OpenCV_color";
     return 0;
 }
 
 int convertToBgrRga(const CapturedFrame& frame, int src_format,
                     const uint8_t* src_data, uint32_t src_wstride,
-                    uint32_t src_hstride, BgrFrame* output) {
+                    uint32_t src_hstride, BgrFrame* output, size_t stride_bytes,
+                    const char** backend) {
     if (!validOutput(output) || !src_data || src_wstride == 0 || src_hstride == 0) return -1;
 
     rga_buffer_t src_img = wrapbuffer_virtualaddr_t(const_cast<uint8_t*>(src_data),
@@ -66,14 +97,15 @@ int convertToBgrRga(const CapturedFrame& frame, int src_format,
     IM_STATUS status = imcheck(src_img, dst_img, {}, {});
     if (status != IM_STATUS_NOERROR && status != IM_STATUS_SUCCESS) {
         LOG_WARN("[RGA] V4L2 转 BGR 检查失败, 回退 OpenCV");
-        return softwareConvertToBgr(frame, output);
+        return softwareConvertToBgr(frame, output, stride_bytes, backend);
     }
 
     status = improcess(src_img, dst_img, {}, {}, {}, {}, IM_SYNC);
     if (status != IM_STATUS_SUCCESS) {
         LOG_WARN("[RGA] V4L2 转 BGR 失败, 回退 OpenCV");
-        return softwareConvertToBgr(frame, output);
+        return softwareConvertToBgr(frame, output, stride_bytes, backend);
     }
+    if (backend) *backend = "RGA_sync";
     return 0;
 }
 
@@ -104,25 +136,49 @@ int softwareTransform(BgrFrame* frame, bool mirror, int rotation) {
 
 } // namespace
 
-int convertCapturedFrameToBgr(const CapturedFrame& frame, BgrFrame* output) {
-    if (!validOutput(output) || frame.plane_count == 0 || !frame.planes[0].data) return -1;
+int convertCapturedFrameToBgr(const CapturedFrame& frame, BgrFrame* output, const char** backend) {
+    if (!validOutput(output) || frame.plane_count != 1 || !frame.width || !frame.height) return -1;
+    const auto& plane = frame.planes[0];
+    if (!plane.data || plane.bytes_used <= plane.data_offset ||
+        plane.bytes_used > plane.mapped_length) return -1;
 
-    const uint8_t* src = frame.planes[0].data + frame.planes[0].data_offset;
-    if (frame.pixel_format == V4L2_PIX_FMT_BGR24) {
-        uint32_t stride = frame.planes[0].stride ? frame.planes[0].stride / 3 : frame.width;
-        return convertToBgrRga(frame, RK_FORMAT_BGR_888, src, stride, frame.height, output);
-    }
-    if (frame.pixel_format == V4L2_PIX_FMT_NV12) {
-        uint32_t stride = frame.planes[0].stride ? frame.planes[0].stride : frame.width;
-        return convertToBgrRga(frame, RK_FORMAT_YCbCr_420_SP, src, stride, frame.height, output);
-    }
-    if (frame.pixel_format == V4L2_PIX_FMT_YUYV) {
-        uint32_t stride = frame.planes[0].stride ? frame.planes[0].stride / 2 : frame.width;
-        return convertToBgrRga(frame, RK_FORMAT_YUYV_422, src, stride, frame.height, output);
+    // MJPG 的有效数据由 bytesused 决定，不把驱动映射容量或行 stride 传给 JPEG 解码。
+    if (frame.pixel_format == V4L2_PIX_FMT_MJPEG) {
+        return softwareConvertToBgr(frame, output, 0, backend);
     }
 
-    LOG_ERROR("[V4L2] 不支持的采集格式 %#x", frame.pixel_format);
-    return -1;
+    size_t bytes_per_pixel = 1;
+    size_t rows = frame.height;
+    int rga_format = RK_FORMAT_YCbCr_420_SP;
+    switch (frame.pixel_format) {
+        case V4L2_PIX_FMT_BGR24:
+            bytes_per_pixel = 3;
+            rga_format = RK_FORMAT_BGR_888;
+            break;
+        case V4L2_PIX_FMT_YUYV:
+            if (frame.width % 2) return -1;
+            bytes_per_pixel = 2;
+            rga_format = RK_FORMAT_YUYV_422;
+            break;
+        case V4L2_PIX_FMT_NV12:
+            if (frame.width % 2 || frame.height % 2) return -1;
+            rows += frame.height / 2;
+            break;
+        default:
+            LOG_ERROR("[V4L2] 不支持的采集格式 %#x", frame.pixel_format);
+            return -1;
+    }
+
+    // 连续 NV12 使用相同的 Y/UV 行距。RGA 的像素 stride 不能截断非整像素行距。
+    const size_t visible_bytes = frame.width * bytes_per_pixel;
+    const size_t stride = plane.stride ? plane.stride : visible_bytes;
+    if (stride < visible_bytes || rows > (plane.bytes_used - plane.data_offset) / stride) return -1;
+    if (stride % bytes_per_pixel || output->stride % 3) {
+        return softwareConvertToBgr(frame, output, stride, backend);
+    }
+    return convertToBgrRga(frame, rga_format, plane.data + plane.data_offset,
+                           static_cast<uint32_t>(stride / bytes_per_pixel), frame.height,
+                           output, stride, backend);
 }
 
 int applyBgrTransform(BgrFrame* frame, bool mirror, int rotation) {

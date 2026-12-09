@@ -8,6 +8,8 @@
  */
 
 #include "pipeline/pipeline.h"
+
+#include <limits>
 #include "utils/rga_helper.h"
 #include "utils/logger.h"
 #include "utils/performance.h"
@@ -257,6 +259,11 @@ void Pipeline::onInferCycle() {
 }
 
 void Pipeline::onParkingFrame(const ParkingFrame& frame, int64_t time_ms, int channel) {
+    if (!frame.source_key.source_id.empty() &&
+        (!parking_epoch_ || !parking_epoch_->sameEpoch(frame.source_key))) {
+        parking_epoch_ = frame.source_key;
+        finishParkingAlert(std::numeric_limits<int64_t>::max());
+    }
     finishParkingAlert(time_ms);
     const auto result = parking_event_->observe(config_.parking_event.parked, time_ms, frame);
     const auto frame_index = static_cast<long long>(frame.index);

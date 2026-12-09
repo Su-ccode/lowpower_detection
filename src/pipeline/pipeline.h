@@ -112,6 +112,7 @@ private:
     std::optional<ParkingEvent> parking_event_;
     // 驻车告警用该窗口选择推理采样策略。录像分支管理文件。
     std::optional<int64_t> parking_alert_end_ms_;
+    std::optional<SourceFrameKey> parking_epoch_;
     bool close_detected_ = false;
     bool frames_updated_ = false;
     int alert_count_ = 0;

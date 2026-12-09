@@ -1,0 +1,506 @@
+{
+  "empty": {
+    "events": 0
+  },
+  "outside": {
+    "events": 0
+  },
+  "positive": {
+    "event_id": "event-1796636476408180-25735-1",
+    "channel": 0,
+    "track_id": 1,
+    "trigger_frame": 13,
+    "source_id": "mp4:0",
+    "camera_id": 0,
+    "source_epoch": 1,
+    "trigger_frame_id": 13,
+    "dwell": {
+      "first_ms": 83,
+      "fresh_observations": 13,
+      "max_gap_ms": 84
+    },
+    "time_base": "media_ms",
+    "requested_ms": [
+      1083,
+      6083
+    ],
+    "sample_fps": 12,
+    "expected_slots": 60,
+    "first_frame": {
+      "frame": 13,
+      "source_time_ms": 1083,
+      "slot": 0,
+      "frame_id": 13
+    },
+    "last_frame": {
+      "frame": 72,
+      "source_time_ms": 6000,
+      "slot": 59,
+      "frame_id": 72
+    },
+    "missing_prefix_slots": 0,
+    "missing_suffix_slots": 0,
+    "internal_gaps": [],
+    "packets_written": 60,
+    "decoded_frames": 60,
+    "queue": {
+      "capacity": 30,
+      "peak": 1,
+      "dropped": 0
+    },
+    "finish_reason": "window_end",
+    "status": "READY",
+    "output_path": "/workspace/projects/w05-expd.WxKVxV/lowpower_detection/w04-exp04.0TOtui/positive/clips/2026-12-07/event-1796636476408180-25735-1.mp4",
+    "packet_duration_seconds": "5.000333"
+  },
+  "drop": {
+    "event_id": "event-1796636511460591-26667-1",
+    "channel": 0,
+    "track_id": 1,
+    "trigger_frame": 13,
+    "source_id": "mp4:0",
+    "camera_id": 0,
+    "source_epoch": 1,
+    "trigger_frame_id": 13,
+    "dwell": {
+      "first_ms": 83,
+      "fresh_observations": 9,
+      "max_gap_ms": 167
+    },
+    "time_base": "media_ms",
+    "requested_ms": [
+      1083,
+      6083
+    ],
+    "sample_fps": 12,
+    "expected_slots": 60,
+    "first_frame": {
+      "frame": 13,
+      "source_time_ms": 1083,
+      "slot": 0,
+      "frame_id": 13
+    },
+    "last_frame": {
+      "frame": 72,
+      "source_time_ms": 6000,
+      "slot": 59,
+      "frame_id": 72
+    },
+    "missing_prefix_slots": 0,
+    "missing_suffix_slots": 0,
+    "internal_gaps": [],
+    "packets_written": 60,
+    "decoded_frames": 60,
+    "queue": {
+      "capacity": 30,
+      "peak": 2,
+      "dropped": 0
+    },
+    "finish_reason": "window_end",
+    "status": "READY",
+    "output_path": "/workspace/projects/w05-expd.WxKVxV/lowpower_detection/w04-exp04.0TOtui/drop/clips/2026-12-07/event-1796636511460591-26667-1.mp4",
+    "packet_duration_seconds": "5.000333"
+  },
+  "failure": {
+    "event_id": "event-1796636527697815-27097-1",
+    "channel": 0,
+    "track_id": 1,
+    "trigger_frame": 14,
+    "source_id": "mp4:0",
+    "camera_id": 0,
+    "source_epoch": 1,
+    "trigger_frame_id": 14,
+    "dwell": {
+      "first_ms": 83,
+      "fresh_observations": 13,
+      "max_gap_ms": 167
+    },
+    "time_base": "media_ms",
+    "requested_ms": [
+      1167,
+      6167
+    ],
+    "sample_fps": 12,
+    "expected_slots": 60,
+    "first_frame": {
+      "frame": 14,
+      "source_time_ms": 1167,
+      "slot": 0,
+      "frame_id": 14
+    },
+    "last_frame": {
+      "frame": 73,
+      "source_time_ms": 6083,
+      "slot": 59,
+      "frame_id": 73
+    },
+    "missing_prefix_slots": 0,
+    "missing_suffix_slots": 0,
+    "internal_gaps": [],
+    "packets_written": 60,
+    "decoded_frames": 60,
+    "queue": {
+      "capacity": 30,
+      "peak": 1,
+      "dropped": 0
+    },
+    "finish_reason": "window_end",
+    "status": "READY",
+    "output_path": "/workspace/projects/w05-expd.WxKVxV/lowpower_detection/w04-exp04.0TOtui/failure/clips/2026-12-07/event-1796636527697815-27097-1.mp4",
+    "packet_duration_seconds": "4.999333"
+  },
+  "shutdown": {
+    "event_id": "event-1796636543778547-27526-1",
+    "channel": 0,
+    "track_id": 1,
+    "trigger_frame": 13,
+    "source_id": "mp4:0",
+    "camera_id": 0,
+    "source_epoch": 1,
+    "trigger_frame_id": 13,
+    "dwell": {
+      "first_ms": 83,
+      "fresh_observations": 13,
+      "max_gap_ms": 84
+    },
+    "time_base": "media_ms",
+    "requested_ms": [
+      1083,
+      6083
+    ],
+    "sample_fps": 12,
+    "expected_slots": 60,
+    "first_frame": {
+      "frame": 13,
+      "source_time_ms": 1083,
+      "slot": 0,
+      "frame_id": 13
+    },
+    "last_frame": {
+      "frame": 27,
+      "source_time_ms": 2250,
+      "slot": 14,
+      "frame_id": 27
+    },
+    "missing_prefix_slots": 0,
+    "missing_suffix_slots": 45,
+    "internal_gaps": [],
+    "packets_written": 15,
+    "decoded_frames": 15,
+    "queue": {
+      "capacity": 30,
+      "peak": 1,
+      "dropped": 0
+    },
+    "finish_reason": "shutdown",
+    "status": "PARTIAL",
+    "output_path": "/workspace/projects/w05-expd.WxKVxV/lowpower_detection/w04-exp04.0TOtui/shutdown/clips/2026-12-07/event-1796636543778547-27526-1.mp4",
+    "packet_duration_seconds": "1.250333"
+  },
+  "slow": {
+    "event_id": "event-1796636546658901-27625-1",
+    "channel": 0,
+    "track_id": 1,
+    "trigger_frame": 13,
+    "source_id": "mp4:0",
+    "camera_id": 0,
+    "source_epoch": 1,
+    "trigger_frame_id": 13,
+    "dwell": {
+      "first_ms": 83,
+      "fresh_observations": 13,
+      "max_gap_ms": 84
+    },
+    "time_base": "media_ms",
+    "requested_ms": [
+      1083,
+      6083
+    ],
+    "sample_fps": 12,
+    "expected_slots": 60,
+    "first_frame": {
+      "frame": 13,
+      "source_time_ms": 1083,
+      "slot": 0,
+      "frame_id": 13
+    },
+    "last_frame": {
+      "frame": 72,
+      "source_time_ms": 6000,
+      "slot": 59,
+      "frame_id": 72
+    },
+    "missing_prefix_slots": 0,
+    "missing_suffix_slots": 0,
+    "internal_gaps": [
+      {
+        "slots": [
+          2,
+          3
+        ],
+        "between_source_ms": [
+          1167,
+          1333
+        ]
+      },
+      {
+        "slots": [
+          4,
+          5
+        ],
+        "between_source_ms": [
+          1333,
+          1500
+        ]
+      },
+      {
+        "slots": [
+          6,
+          8
+        ],
+        "between_source_ms": [
+          1500,
+          1750
+        ]
+      },
+      {
+        "slots": [
+          9,
+          10
+        ],
+        "between_source_ms": [
+          1750,
+          1917
+        ]
+      },
+      {
+        "slots": [
+          11,
+          13
+        ],
+        "between_source_ms": [
+          1917,
+          2167
+        ]
+      },
+      {
+        "slots": [
+          14,
+          16
+        ],
+        "between_source_ms": [
+          2167,
+          2417
+        ]
+      },
+      {
+        "slots": [
+          17,
+          18
+        ],
+        "between_source_ms": [
+          2417,
+          2583
+        ]
+      },
+      {
+        "slots": [
+          19,
+          21
+        ],
+        "between_source_ms": [
+          2583,
+          2833
+        ]
+      },
+      {
+        "slots": [
+          22,
+          23
+        ],
+        "between_source_ms": [
+          2833,
+          3000
+        ]
+      },
+      {
+        "slots": [
+          24,
+          26
+        ],
+        "between_source_ms": [
+          3000,
+          3250
+        ]
+      },
+      {
+        "slots": [
+          27,
+          28
+        ],
+        "between_source_ms": [
+          3250,
+          3417
+        ]
+      },
+      {
+        "slots": [
+          29,
+          31
+        ],
+        "between_source_ms": [
+          3417,
+          3667
+        ]
+      },
+      {
+        "slots": [
+          32,
+          33
+        ],
+        "between_source_ms": [
+          3667,
+          3833
+        ]
+      },
+      {
+        "slots": [
+          34,
+          36
+        ],
+        "between_source_ms": [
+          3833,
+          4083
+        ]
+      },
+      {
+        "slots": [
+          37,
+          39
+        ],
+        "between_source_ms": [
+          4083,
+          4333
+        ]
+      },
+      {
+        "slots": [
+          40,
+          41
+        ],
+        "between_source_ms": [
+          4333,
+          4500
+        ]
+      },
+      {
+        "slots": [
+          42,
+          44
+        ],
+        "between_source_ms": [
+          4500,
+          4750
+        ]
+      },
+      {
+        "slots": [
+          45,
+          47
+        ],
+        "between_source_ms": [
+          4750,
+          5000
+        ]
+      },
+      {
+        "slots": [
+          48,
+          49
+        ],
+        "between_source_ms": [
+          5000,
+          5167
+        ]
+      },
+      {
+        "slots": [
+          50,
+          52
+        ],
+        "between_source_ms": [
+          5167,
+          5417
+        ]
+      },
+      {
+        "slots": [
+          53,
+          54
+        ],
+        "between_source_ms": [
+          5417,
+          5583
+        ]
+      },
+      {
+        "slots": [
+          55,
+          56
+        ],
+        "between_source_ms": [
+          5583,
+          5750
+        ]
+      }
+    ],
+    "packets_written": 27,
+    "decoded_frames": 27,
+    "queue": {
+      "capacity": 4,
+      "peak": 4,
+      "dropped": 33
+    },
+    "finish_reason": "window_end",
+    "status": "PARTIAL",
+    "output_path": "/workspace/projects/w05-expd.WxKVxV/lowpower_detection/w04-exp04.0TOtui/slow/clips/2026-12-07/event-1796636546658901-27625-1.mp4",
+    "packet_duration_seconds": "5.000333"
+  },
+  "unavailable": {
+    "event_id": "event-1796636562822813-28040-1",
+    "channel": 0,
+    "track_id": 1,
+    "trigger_frame": 13,
+    "source_id": "mp4:0",
+    "camera_id": 0,
+    "source_epoch": 1,
+    "trigger_frame_id": 13,
+    "dwell": {
+      "first_ms": 83,
+      "fresh_observations": 13,
+      "max_gap_ms": 84
+    },
+    "time_base": "media_ms",
+    "requested_ms": [
+      1083,
+      6083
+    ],
+    "sample_fps": 12,
+    "expected_slots": 60,
+    "first_frame": null,
+    "last_frame": null,
+    "missing_prefix_slots": 60,
+    "missing_suffix_slots": 0,
+    "internal_gaps": [],
+    "packets_written": 0,
+    "decoded_frames": 0,
+    "queue": {
+      "capacity": 30,
+      "peak": 0,
+      "dropped": 0
+    },
+    "finish_reason": "recorder_start_failed",
+    "status": "FAILED",
+    "output_path": ""
+  }
+}

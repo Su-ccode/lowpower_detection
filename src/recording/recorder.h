@@ -28,10 +28,12 @@ struct AVStream;
 namespace lpd {
 
 // 标识已写入的源帧和该帧覆盖的录像采样槽。
+// 保留成功写入帧的源时间、采样槽和公共帧身份。
 struct RecordedSourceFrame {
     int64_t frame_index;
     int64_t source_time_ms;
     int64_t slot;
+    SourceFrameKey source_key{};
 };
 
 // 保存最近一次录像的封装结果和独立的队列计数。

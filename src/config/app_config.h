@@ -56,7 +56,7 @@ public:
         bool loop = true;                         // FILE 模式下是否循环播放
 
         // V4L2 MIPI/USB 摄像头配置
-        std::string pixel_format = "nv12";        // nv12 / yuyv / bgr24
+        std::string pixel_format = "nv12";        // nv12 / yuyv / bgr24 / mjpg
         int buffer_count = 5;                      // V4L2 MMAP 缓冲区数量
         bool set_format = true;                    // 是否主动 VIDIOC_S_FMT
         bool mirror = false;                       // 是否镜像

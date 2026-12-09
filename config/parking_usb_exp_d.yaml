@@ -1,0 +1,38 @@
+# @file parking_usb_exp_d.yaml
+# @brief 实验 D 的 USB 输入模板
+#
+# 配置 USB 采集、驻车规则和录像参数。纯采集后按实测结果填写节点、FourCC、宽高和帧率。
+
+cameras:
+  - mode: usb
+    url: /dev/video0
+    width: 1280
+    height: 720
+    fps: 15
+    pixel_format: mjpg
+    set_format: true
+    buffer_count: 4
+
+model:
+  path: models/person_detect.rknn
+
+detection:
+  watch_frame_skip: 1
+  alert_frame_skip: 1
+
+parking_event:
+  enabled: true
+  parked: true
+  # 底边中心以 USB 原图像素判定。根据实拍画面实际选定区域。
+  zone: {left: 320, top: 360, right: 960, bottom: 720}
+  dwell_ms: 1000
+  max_gap_ms: 400
+  clip_ms: 5000
+
+recording:
+  output_dir: clips
+  fps: 12
+
+streaming:
+  rtmp:
+    enabled: false

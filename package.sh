@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
+# @file package.sh
+# @brief RK3588 发布包打包脚本
+#
+# 将构建生成的板端发布目录归档为可部署的压缩包。
+
 set -euo pipefail
 
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-RELEASE_ROOT="${PROJECT_DIR}/release"
+RELEASE_ROOT="${RELEASE_ROOT:-${PROJECT_DIR}/release}"
 ARCHIVE="${RELEASE_ROOT}/lowpower_detection-rk3588.tar.gz"
 
 case "${1:-}" in

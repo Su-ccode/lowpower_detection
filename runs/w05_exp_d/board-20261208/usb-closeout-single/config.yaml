@@ -1,0 +1,34 @@
+# 实验 D 的候选值。执行纯采集后填入同一个节点、FourCC、实际尺寸和帧率。
+cameras:
+  - mode: usb
+    url: /dev/video20
+    width: 1280
+    height: 720
+    fps: 15
+    pixel_format: mjpg
+    set_format: true
+    buffer_count: 4
+
+model:
+  path: models/person_detect.rknn
+
+detection:
+  watch_frame_skip: 2
+  alert_frame_skip: 2
+
+parking_event:
+  enabled: true
+  parked: true
+  # 底边中心以 USB 原图像素判定。根据实拍画面实际选定区域。
+  zone: {left: 320, top: 360, right: 960, bottom: 720}
+  dwell_ms: 1000
+  max_gap_ms: 400
+  clip_ms: 5000
+
+recording:
+  output_dir: "/workspace/projects/w05-expd-closeout.Q7HLkT/usb-closeout-single/clips"
+  fps: 10
+
+streaming:
+  rtmp:
+    enabled: false

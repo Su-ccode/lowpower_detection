@@ -1,4 +1,10 @@
-// 按源时间选帧并持久化每个事件的实际录像覆盖。
+/**
+ * @file event_recorder.cpp
+ * @brief 驻车事件录像实现
+ *
+ * 按源时间选帧，并记录事件所请求的时段、实际首末帧和采样槽覆盖。
+ */
+
 #include "recording/event_recorder.h"
 
 #include "utils/logger.h"
@@ -31,7 +37,8 @@ void jsonFrame(std::ostream& out, const RecordedSourceFrame* frame) {
         return;
     }
     out << "{\"frame\":" << frame->frame_index << ",\"source_time_ms\":"
-        << frame->source_time_ms << ",\"slot\":" << frame->slot << '}';
+        << frame->source_time_ms << ",\"slot\":" << frame->slot
+        << ",\"frame_id\":" << frame->source_key.frame_id << '}';
 }
 
 // 用和文件输入相同的解码后端检查已封装片段，返回可读帧数。
@@ -116,8 +123,22 @@ void EventRecorder::run() {
 bool EventRecorder::nextFrame(const Event& event, ChannelFrame& frame, const char*& finish_reason) {
     std::unique_lock<std::mutex> lock(mutex_);
     for (;;) {
-        while (!frames_.empty() && frameTime(frames_.front()) < event.request.begin_ms) frames_.pop_front();
         if (!frames_.empty()) {
+            const auto& key = frames_.front().source.key;
+            const auto& trigger = event.request.source_key;
+            if (!trigger.source_id.empty() && !key.sameEpoch(trigger)) {
+                // 已排队的旧帧可淘汰。新 epoch 的帧保留给后续事件。
+                if (key.source_id == trigger.source_id && key.source_epoch < trigger.source_epoch) {
+                    frames_.pop_front();
+                    continue;
+                }
+                finish_reason = "source_epoch_changed";
+                return false;
+            }
+            if (frameTime(frames_.front()) < event.request.begin_ms) {
+                frames_.pop_front();
+                continue;
+            }
             if (frameTime(frames_.front()) >= event.request.end_ms) {
                 finish_reason = "window_end";
                 LOG_INFO("[ParkingEvent] recording window ended time_ms=%lld event_id=%s",
@@ -160,7 +181,7 @@ void EventRecorder::record(const Event& event) {
             if (slot <= last_slot || slot >= expected_slots) continue;
             last_slot = slot;
             recorder_.write(frame.frame, time_ms - window.begin_ms,
-                            RecordedSourceFrame{frame.frame_index, time_ms, slot});
+                            RecordedSourceFrame{frame.frame_index, time_ms, slot, frame.source.key});
         }
         path = recorder_.stop();
     }
@@ -183,6 +204,14 @@ void EventRecorder::record(const Event& event) {
     jsonString(out, event.id);
     out << ",\n  \"channel\":" << event.channel << ",\n  \"track_id\":" << window.track_id
         << ",\n  \"trigger_frame\":" << window.frame_index
+        << ",\n  \"source_id\":";
+    jsonString(out, window.source_key.source_id);
+    out << ",\n  \"camera_id\":" << window.source_key.camera_id
+        << ",\n  \"source_epoch\":" << window.source_key.source_epoch
+        << ",\n  \"trigger_frame_id\":" << window.source_key.frame_id
+        << ",\n  \"dwell\":{\"first_ms\":" << window.first_observation_ms
+        << ",\"fresh_observations\":" << window.fresh_observations
+        << ",\"max_gap_ms\":" << window.max_observation_gap_ms << '}'
         << ",\n  \"time_base\":\"" << (file_source_ ? "media_ms" : "monotonic_ms") << "\""
         << ",\n  \"requested_ms\":[" << window.begin_ms << ',' << window.end_ms << ']'
         << ",\n  \"sample_fps\":" << fps_ << ",\n  \"expected_slots\":" << expected_slots

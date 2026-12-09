@@ -10,6 +10,7 @@
 #define LOW_POWER_TYPES_H
 
 #include "analysis/parking_event.h"
+#include "utils/frame_source.h"
 
 #include <opencv2/opencv.hpp>
 #include <string>
@@ -70,12 +71,14 @@ struct BehaviorResult {
 struct ChannelFrame {
     int channel_id = 0;
     cv::Mat frame;                  // BGR 图像 (cv::Mat 引用计数, 轻量拷贝)
-    int64_t timestamp_ms = 0;       // 采集时间戳 (epoch ms)
+    int64_t timestamp_ms = 0;       // 兼容旧消费者；新代码使用 source 中带时钟域的时间。
     int64_t frame_index = 0;        // 帧序号 (单调递增)
     // 文件首帧起算的媒体时间，循环回放时继续累计。实时输入留空。
     std::optional<int64_t> media_time_ms;
     // 实时驻车的采集时钟。触发与录像共用该帧时间。
     int64_t capture_monotonic_ms = 0;
+    // USB 和 MP4 的公共身份、时间与原始布局。frame 持有解码后的 BGR24 内存。
+    FrameSource source;
 };
 
 // 从采集线程分流同一帧。观察者应只暂存画面引用，避免阻塞采集。
@@ -83,8 +86,7 @@ using CaptureFrameObserver = std::function<void(const ChannelFrame&)>;
 
 // 返回与现场录像到期检查共用的单调时钟毫秒读数。
 inline int64_t captureClockMs() {
-    using namespace std::chrono;
-    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+    return captureClockNs() / 1000000;
 }
 
 /// 推理模块输出 (供 Pipeline 使用)

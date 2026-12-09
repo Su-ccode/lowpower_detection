@@ -1,0 +1,6 @@
+[2026-12-07 17:41:15.073][INFO ][T:662624][capture/file_reader.cpp:48] [FileReader] ch0 已打开 640x360 source_fps=12.000 replay_fps=12.000 backend=FFMPEG path=video/people_crossing.mp4
+[2026-12-07 17:41:16.407][INFO ][T:949920][pipeline/pipeline.cpp:273] [ParkingEvent] frame=13 time_ms=1083 observing→triggered reason=dwell_reached
+[2026-12-07 17:41:21.581][INFO ][T:858208][recording/event_recorder.cpp:237] [EventRecorder] event_id=event-1796636476408180-25735-1 status=READY reason=window_end packets=60 queue_capacity=30 queue_peak=1 queue_dropped=0 manifest=/workspace/projects/w05-expd.WxKVxV/lowpower_detection/w04-exp04.0TOtui/positive/clips/events/event-1796636476408180-25735-1.json
+[2026-12-07 17:41:30.786][INFO ][T:404064][capture/file_reader.cpp:97] [FileReader] ch0 文件播完, 停止 (decoded_frames=186)
+[RknnDetector] output0 dims: 1 84 8400 | layout=values-first anchors=8400 values=84
+[MppEncoder] initialized 1280x1080 12fps 2000kbps codec=264

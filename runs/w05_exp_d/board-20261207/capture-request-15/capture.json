@@ -1,0 +1,59 @@
+{
+  "request": {
+    "request": "1280x720",
+    "fourcc": "MJPG",
+    "fps": "15",
+    "set_format": "1"
+  },
+  "negotiated": {
+    "width": "1280",
+    "height": "720",
+    "fourcc": "MJPG",
+    "fps": "30.000000",
+    "planes": "1",
+    "node": "/dev/video20"
+  },
+  "counts": {
+    "requested_frames": "450",
+    "captured_frames": "450",
+    "wait_timeouts": "1"
+  },
+  "receive": {
+    "samples": 450,
+    "span_ms": 42864.76181799996,
+    "fps": 10.474804500405597,
+    "p50_ms": 100.006309,
+    "p95_ms": 100.101683,
+    "max_gap_ms": 103.930053,
+    "non_increasing": 0
+  },
+  "driver_clocks": {
+    "v4l2_monotonic": 450
+  },
+  "driver_timing": {
+    "v4l2_monotonic": {
+      "samples": 450,
+      "span_ms": 42912.74600000004,
+      "fps": 10.463091781635217,
+      "p50_ms": 100.004,
+      "p95_ms": 100.047,
+      "max_gap_ms": 104.206,
+      "non_increasing": 0
+    }
+  },
+  "driver_sequence_gaps": {
+    "missing": 0,
+    "repeated_or_reversed": 0
+  },
+  "driver_error_frames": 0,
+  "example_frame": {
+    "seq": "5",
+    "flags": "73729",
+    "buf": "1",
+    "source_us": "1285425372",
+    "clock": "v4l2_monotonic",
+    "recv_ns": "1285525536264",
+    "planes": "0:0:116550"
+  },
+  "passed": true
+}

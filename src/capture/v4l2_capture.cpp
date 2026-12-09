@@ -1,4 +1,12 @@
+/**
+ * @file v4l2_capture.cpp
+ * @brief V4L2 流式采集实现
+ *
+ * 协商采集模式，管理 MMAP 缓冲的申请、导出检查、出队与归还。
+ */
+
 #include "capture/v4l2_capture.h"
+#include "utils/frame_source.h"
 #include "utils/logger.h"
 
 #include <cerrno>
@@ -130,8 +138,32 @@ int V4L2Capture::configure(const V4L2CaptureConfig& config) {
         strides_[0] = format.fmt.pix.bytesperline;
     }
 
-    char fourcc[5];
+    char requested[5], fourcc[5];
+    fourccToString(config.pixel_format, requested);
     fourccToString(pixel_format_, fourcc);
+    LOG_INFO("[V4L2] request=%ux%u fourcc=%s fps=%d set_format=%d",
+             config.width, config.height, requested, config.fps, int(config.set_format));
+
+    // 先协商格式，再设置帧周期。驱动可能调整请求，也可能不支持设置周期。
+    v4l2_streamparm params{};
+    params.type = buf_type_;
+    fps_ = 0;
+    if (ioctlRetry(VIDIOC_G_PARM, &params) == 0) {
+        if (config.fps > 0 && (params.parm.capture.capability & V4L2_CAP_TIMEPERFRAME)) {
+            params.parm.capture.timeperframe = {1, static_cast<uint32_t>(config.fps)};
+            if (ioctlRetry(VIDIOC_S_PARM, &params) < 0) {
+                LOG_WARN("[V4L2] VIDIOC_S_PARM 失败: %s", std::strerror(errno));
+            }
+        }
+        if (ioctlRetry(VIDIOC_G_PARM, &params) == 0) {
+            const auto interval = params.parm.capture.timeperframe;
+            if (interval.numerator && interval.denominator) {
+                fps_ = double(interval.denominator) / interval.numerator;
+            }
+        }
+    }
+    LOG_INFO("[V4L2] negotiated width=%u height=%u fourcc=%s fps=%.6f planes=%u node=%s",
+             width_, height_, fourcc, fps_, plane_count_, config.video_node.c_str());
     LOG_INFO("[V4L2] 协商结果=%ux%u 格式=%s planes=%u 类型=%s",
              width_, height_, fourcc, plane_count_,
              isMplane() ? "VIDEO_CAPTURE_MPLANE" : "VIDEO_CAPTURE");
@@ -144,10 +176,15 @@ int V4L2Capture::requestAndMapBuffers(uint32_t count) {
     request.type = buf_type_;
     request.memory = V4L2_MEMORY_MMAP;
 
-    if (ioctlRetry(VIDIOC_REQBUFS, &request) < 0) {
-        LOG_ERROR("[V4L2] VIDIOC_REQBUFS 失败: %s", std::strerror(errno));
+    const int ret = ioctlRetry(VIDIOC_REQBUFS, &request);
+    if (ret < 0) {
+        const int error = errno;
+        LOG_ERROR("[V4L2IO] ioctl=VIDIOC_REQBUFS ret=%d errno=%d type=%u memory=MMAP requested=%u",
+                  ret, error, buf_type_, count);
         return -1;
     }
+    LOG_INFO("[V4L2IO] ioctl=VIDIOC_REQBUFS ret=%d type=%u memory=MMAP requested=%u returned=%u",
+             ret, buf_type_, count, request.count);
     if (request.count < 2) {
         LOG_ERROR("[V4L2] 驱动仅返回 %u 个缓冲区", request.count);
         return -1;
@@ -182,14 +219,7 @@ int V4L2Capture::requestAndMapBuffers(uint32_t count) {
                 buffers_[index].planes[p].address = address;
                 buffers_[index].planes[p].length = planes[p].length;
 
-                v4l2_exportbuffer export_buffer{};
-                export_buffer.type = buf_type_;
-                export_buffer.index = index;
-                export_buffer.plane = p;
-                export_buffer.flags = O_CLOEXEC;
-                if (ioctlRetry(VIDIOC_EXPBUF, &export_buffer) == 0) {
-                    buffers_[index].planes[p].dmabuf_fd = export_buffer.fd;
-                }
+                buffers_[index].planes[p].dmabuf_fd = exportPlane(index, p);
             }
         } else {
             if (buffer.length == 0) return -1;
@@ -202,14 +232,7 @@ int V4L2Capture::requestAndMapBuffers(uint32_t count) {
             buffers_[index].planes[0].address = address;
             buffers_[index].planes[0].length = buffer.length;
 
-            v4l2_exportbuffer export_buffer{};
-            export_buffer.type = buf_type_;
-            export_buffer.index = index;
-            export_buffer.plane = 0;
-            export_buffer.flags = O_CLOEXEC;
-            if (ioctlRetry(VIDIOC_EXPBUF, &export_buffer) == 0) {
-                buffers_[index].planes[0].dmabuf_fd = export_buffer.fd;
-            }
+            buffers_[index].planes[0].dmabuf_fd = exportPlane(index, 0);
         }
 
         if (queueBuffer(index) != 0) return -1;
@@ -217,6 +240,21 @@ int V4L2Capture::requestAndMapBuffers(uint32_t count) {
 
     LOG_INFO("[V4L2] 已映射并入队 %zu 个缓冲区", buffers_.size());
     return 0;
+}
+
+int V4L2Capture::exportPlane(uint32_t index, uint32_t plane) const {
+    v4l2_exportbuffer request{};
+    request.type = buf_type_;
+    request.index = index;
+    request.plane = plane;
+    request.flags = O_CLOEXEC;
+    request.fd = -1;
+    const int ret = ioctlRetry(VIDIOC_EXPBUF, &request);
+    const int error = ret < 0 ? errno : 0;
+    const int fd = ret == 0 ? request.fd : -1;
+    LOG_INFO("[V4L2IO] ioctl=VIDIOC_EXPBUF ret=%d errno=%d type=%u buf=%u plane=%u fd=%d",
+             ret, error, buf_type_, index, plane, fd);
+    return fd;
 }
 
 int V4L2Capture::queueBuffer(uint32_t index) {
@@ -277,6 +315,7 @@ int V4L2Capture::dequeue(CapturedFrame* frame, int timeout_ms) {
         LOG_ERROR("[V4L2] VIDIOC_DQBUF 失败: %s", std::strerror(errno));
         return -1;
     }
+    const int64_t recv_mono_ns = captureClockNs();
     if (buffer.index >= buffers_.size()) {
         LOG_ERROR("[V4L2] 驱动返回无效 buffer index %u", buffer.index);
         return -1;
@@ -289,6 +328,8 @@ int V4L2Capture::dequeue(CapturedFrame* frame, int timeout_ms) {
     frame->pixel_format = pixel_format_;
     frame->plane_count = plane_count_;
     frame->sequence = buffer.sequence;
+    frame->recv_mono_ns = recv_mono_ns;
+    frame->flags = buffer.flags;
     frame->timestamp_us = static_cast<int64_t>(buffer.timestamp.tv_sec) * 1000000LL +
                           buffer.timestamp.tv_usec;
 

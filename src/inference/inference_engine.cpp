@@ -16,14 +16,47 @@
 
 #include "inference/inference_engine.h"
 #include "utils/logger.h"
+#include "utils/frame_trace.h"
 #include "utils/experiment_options.h"
 #include "utils/performance.h"
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <thread>
 
 namespace lpd {
+namespace {
+
+// 保存样本的公共帧键与实际时钟。最后原子发布 CSV，便于核对产物是否写完。
+bool writeFrameMetadata(const std::filesystem::path& directory, const ChannelFrame& frame) {
+    if (frame.source.key.source_id.empty()) return true;
+    const auto& source = frame.source;
+    const auto& key = source.key;
+    const auto temporary = directory / "frame.csv.tmp";
+    std::ofstream out(temporary);
+    out << "source_id,camera_id,source_epoch,frame_id,index,recv_ns,source_us,clock,timeline_ms,seq,buf,"
+           "width,height,stride,pixel_format,planes\n"
+        << key.source_id << ',' << key.camera_id << ',' << key.source_epoch << ',' << key.frame_id
+        << ',' << frame.frame_index << ',' << source.recv_mono_ns << ',' << source.timestamp_us.value_or(-1)
+        << ',' << sourceClockName(source.clock) << ',' << frame.media_time_ms.value_or(frame.capture_monotonic_ms)
+        << ',' << (source.driver_sequence ? int64_t(*source.driver_sequence) : -1)
+        << ',' << (source.buffer_index ? int64_t(*source.buffer_index) : -1)
+        << ',' << frame.frame.cols << ',' << frame.frame.rows << ',' << frame.frame.step[0] << ",BGR24,";
+    for (uint32_t i = 0; i < source.plane_count; ++i) {
+        if (i) out << ';';
+        const auto& plane = source.planes[i];
+        out << plane.stride << ':' << plane.offset << ':' << plane.bytes_used;
+    }
+    out << '\n';
+    out.close();
+    if (!out) return false;
+    std::error_code error;
+    std::filesystem::rename(temporary, directory / "frame.csv", error);
+    return !error;
+}
+
+}  // namespace
 
 InferenceEngine::InferenceEngine() = default;
 
@@ -33,6 +66,9 @@ InferenceEngine::~InferenceEngine() {
 
 bool InferenceEngine::initialize(const AppConfig& config) {
     config_ = config;
+    sample_first_detection_ = experimentOption("LPD_SAMPLE_FIRST_DETECTION") > 0;
+    sample_saved_ = false;
+    sample_dir_.clear();
     const char* sample_dir = std::getenv("LPD_SAMPLE_DIR");
     if (sample_dir && *sample_dir) {
         if (config.cameraCount() != 1) {
@@ -40,6 +76,14 @@ bool InferenceEngine::initialize(const AppConfig& config) {
             return false;
         }
         sample_dir_ = sample_dir;
+    }
+    if (sample_first_detection_) {
+        std::error_code error;
+        if (sample_dir_.empty() || !std::filesystem::is_directory(sample_dir_, error) ||
+            !std::filesystem::is_empty(sample_dir_, error)) {
+            LOG_ERROR("[InferenceEngine] LPD_SAMPLE_FIRST_DETECTION requires an empty LPD_SAMPLE_DIR");
+            return false;
+        }
     }
 
     // 创建 3 个 RKNN 检测器，分别绑定 NPU Core 0/1/2
@@ -133,22 +177,36 @@ void InferenceEngine::setAlertMode(bool alert) {
     }
 }
 
-DetectResult InferenceEngine::inferFrame(int detector_index, int channel,
-                                        int64_t frame_index, const cv::Mat& frame) {
+DetectResult InferenceEngine::inferFrame(int detector_index, const ChannelFrame& frame) {
     std::lock_guard<std::mutex> lock(detector_mutexes_[detector_index]);
     auto& detector = *detectors_[detector_index];
-    if (sample_dir_.empty() || channel != 0) return detector.infer(frame);
+    if (sample_dir_.empty() || frame.channel_id != 0 || sample_saved_) 
+        return detector.infer(frame.frame);
 
-    const auto directory = std::filesystem::path(sample_dir_) / std::to_string(frame_index);
+    const auto directory = std::filesystem::path(sample_dir_) / std::to_string(frame.frame_index);
     std::error_code error;
-    if (!std::filesystem::is_directory(directory, error)) return detector.infer(frame);
-
-    const auto original = frame.clone();
-    InferenceSample sample;
-    auto result = detector.infer(frame, &sample);
-    if (!detector.writeSample(directory.string(), original, result, sample)) {
-        LOG_ERROR("[InferenceEngine] sample export failed: %s", directory.c_str());
+    // 保留按帧号预建目录的选样方式。自动选样只在有公共帧键的输入上工作。
+    if (sample_first_detection_ ? frame.source.key.source_id.empty()
+                                : !std::filesystem::is_directory(directory, error)) {
+        return detector.infer(frame.frame);
     }
+
+    InferenceSample sample;
+    auto result = detector.infer(frame.frame, &sample);
+    if (sample_first_detection_) {
+        if (!sample.complete || result.boxes.empty()) return result;
+        if (!std::filesystem::create_directory(directory, error)) {
+            LOG_ERROR("[InferenceEngine] cannot create sample directory: %s", directory.c_str());
+            return result;
+        }
+    }
+    if (!detector.writeSample(directory.string(), frame.frame, result, sample) ||
+        !writeFrameMetadata(directory, frame)) {
+        LOG_ERROR("[InferenceEngine] sample export failed: %s", directory.c_str());
+        return result;
+    }
+    sample_saved_ = sample_first_detection_;
+    traceInputFrame("sample_saved", frame, "ok", result.preprocess_backend);
     return result;
 }
 
@@ -183,11 +241,22 @@ void InferenceEngine::inferLoop() {
             if (cframe.frame.empty()) continue;
             // 故障注入只影响检测。采集旁路已经发布了该帧。
             if (drop_every > 0 && (cframe.frame_index + 1) % drop_every == 0) {
+                traceInputFrame("infer", cframe, "injected_drop");
                 LOG_INFO("[Detection] frame=%lld reason=injected_drop", static_cast<long long>(cframe.frame_index));
                 continue;
             }
 
             auto& ctx = channel_ctxs_[ch];
+            // 缓存检测和跟踪生命周期不能跨输入重开或回放回绕。
+            if (!cframe.source.key.source_id.empty() &&
+                (!ctx.source_epoch || !ctx.source_epoch->sameEpoch(cframe.source.key))) {
+                ctx.source_epoch = cframe.source.key;
+                ctx.frame_count = 0;
+                ctx.has_cached_result = false;
+                ctx.tracker->reset();
+                ctx.proximity->reset();
+                ctx.behavior->reset();
+            }
             ctx.frame_count++;
 
             // FPS 统计 (每帧都计数，跳帧也算处理)
@@ -202,7 +271,10 @@ void InferenceEngine::inferLoop() {
                            && (ctx.frame_count % skip_interval != 0);
 
             // WATCH 跳帧不回调，ALERT 跳帧沿用检测结果并保留当前帧的时间。
-            if (do_skip && !is_alert) continue;
+            if (do_skip && !is_alert) {
+                traceInputFrame("infer", cframe, "skipped");
+                continue;
+            }
 
             InferTask task;
             task.frame = std::move(cframe);
@@ -212,12 +284,13 @@ void InferenceEngine::inferLoop() {
             } else {
                 int det_idx = rr_counter_.fetch_add(1, std::memory_order_relaxed) % num_detectors_;
                 task.future = infer_pool_->submit(
-                    [this, det_idx, ch, fail_frame, index = task.frame.frame_index, frame = task.frame.frame]() {
-                        if (index == fail_frame) {
-                            LOG_WARN("[Detection] frame=%lld reason=injected_failure", static_cast<long long>(index));
+                    [this, det_idx, fail_frame, frame = task.frame]() {
+                        if (frame.frame_index == fail_frame) {
+                            LOG_WARN("[Detection] frame=%lld reason=injected_failure",
+                                     static_cast<long long>(frame.frame_index));
                             return DetectResult{};
                         }
-                        return inferFrame(det_idx, ch, index, frame);
+                        return inferFrame(det_idx, frame);
                     });
             }
             tasks.push_back(std::move(task));
@@ -239,6 +312,7 @@ void InferenceEngine::inferLoop() {
                 // ---- ALERT 跳帧: 只画框，不更新 tracker/proximity ----
                 // 轨迹和靠近状态复用上次完整推理结果，避免缓存检测框
                 // 让 tracker 来回 toggle，导致 track 无法清除、hold_time 无法触发
+                traceInputFrame("infer", cframe, "cached");
                 DetectResult det = task.cached_result;
                 InferResult result;
                 result.channel_id       = ch;
@@ -251,13 +325,15 @@ void InferenceEngine::inferLoop() {
                 result.alert_triggered  = ctx.last_full_result.alert_triggered;
                 // 缓存框可用于画面显示，驻车计时只消费新鲜推理结果。
                 if (config_.parking_event.enabled) {
-                    result.parking_frame = ParkingFrame{cframe.frame_index, ParkingFreshness::CACHED, {}, cframe.capture_monotonic_ms};
+                    result.parking_frame = ParkingFrame{cframe.frame_index, ParkingFreshness::CACHED, {},
+                                                        cframe.capture_monotonic_ms, cframe.source.key};
                 }
 
                 if (result_cb_) result_cb_(result);
             } else {
                 // ---- 完整推理: NPU 检测 → 后处理 ----
                 DetectResult det = task.future.get();
+                traceInputFrame("infer", cframe, det.succeeded ? "fresh" : "failed", det.preprocess_backend);
                 ctx.last_detect_result = det;
                 // 本帧失败时让下一帧重新推理，缩短连续缺少新鲜观测的时间。
                 ctx.has_cached_result = det.succeeded || !config_.parking_event.enabled;
@@ -303,7 +379,7 @@ InferResult InferenceEngine::processResult(const ChannelFrame& cframe,
     if (config_.parking_event.enabled) {
         result.parking_frame = ParkingFrame{cframe.frame_index,
                                             det.succeeded ? ParkingFreshness::FRESH : ParkingFreshness::FAILED,
-                                            {}, cframe.capture_monotonic_ms};
+                                            {}, cframe.capture_monotonic_ms, cframe.source.key};
         // 失败时保留跟踪历史，由后续有效观测的时间差判断候选是否连续。
         if (!det.succeeded) {
             result.frame = drawBoxesOnly(cframe.frame, det);

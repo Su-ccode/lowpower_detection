@@ -6,7 +6,9 @@
  *   - CAMERA  → StreamLoader (FFmpeg + MPP 解码)
  *   - FILE_MP4 → FileReader (OpenCV VideoCapture)
  *
- * 两种模式对外接口一致: 均输出 ChannelFrame 到独立 FrameBuffer。
+ *   - USB/MIPI → LocalCameraReader (V4L2 MMAP)
+ *
+ * MP4 和 V4L2 通过 InputAdapter → FrameHub 发布公共帧，各通道保留独立推理队列。
  */
 
 #ifndef LOW_POWER_CAPTURE_MANAGER_H

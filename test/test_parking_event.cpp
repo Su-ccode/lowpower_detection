@@ -1,4 +1,9 @@
-// 用手写观测验证驻车状态变化、触发帧和录像时间窗口。
+/**
+ * @file test_parking_event.cpp
+ * @brief 驻车事件规则测试
+ *
+ * 用构造的观测验证驻车状态变化、触发帧和录像窗口。
+ */
 
 #include "analysis/parking_event.h"
 
@@ -74,6 +79,8 @@ void positiveAndDuplicate() {
     const auto request = *decisions[4].recording;
     check(request.track_id == 7 && request.frame_index == 4 &&
           request.begin_ms == 5000 && request.end_ms == 10000, "incorrect recording request");
+    check(request.first_observation_ms == 4000 && request.fresh_observations == 5 &&
+          request.max_observation_gap_ms == 250, "incorrect dwell evidence");
     check(decisions[4].after == ParkingState::TRIGGERED, "expected triggered state");
     decisions[4].recording.reset();
     noRequests(decisions);
@@ -126,6 +133,32 @@ void boundariesAndRearm() {
     check(decisions[9].recording && decisions[9].recording->begin_ms == 6000, "reentry should trigger after clip");
 }
 
+// 重开的源和较旧 epoch 中同一个跟踪 ID 不能共同满足停留阈值。
+void sourceEpochSeparatesDwell() {
+    ParkingEventConfig config;
+    config.left = 160;
+    config.top = 180;
+    config.right = 480;
+    config.bottom = 320;
+    ParkingEvent event(config);
+    ParkingFrame frame{0, ParkingFreshness::FRESH, {inside}, 0, {"usb:0", 0, 1, 0}};
+    for (int i = 0; i < 3; ++i) {
+        frame.source_key.frame_id = i;
+        check(!event.observe(true, 400 * i, frame).recording, "first epoch has not met dwell");
+    }
+    frame.source_key.source_epoch = 2;
+    for (int i = 0; i < 5; ++i) {
+        frame.source_key.frame_id = i;
+        const auto result = event.observe(true, 1000 + 250 * i, frame);
+        check(result.recording.has_value() == (i == 4), "dwell crossed the source epoch boundary");
+        if (result.recording) {
+            check(result.recording->source_key.source_epoch == 2 &&
+                  result.recording->first_observation_ms == 1000,
+                  "wrong source epoch or dwell start in the trigger");
+        }
+    }
+}
+
 } // namespace
 
 // 执行全部驻车回归场景，成功时输出统一的通过标记。
@@ -135,5 +168,6 @@ int main() {
     interrupted(ParkingFreshness::CACHED, "cached_inference");
     negatives();
     boundariesAndRearm();
+    sourceEpochSeparatesDwell();
     std::puts("\nPASS: all parking event scenarios");
 }

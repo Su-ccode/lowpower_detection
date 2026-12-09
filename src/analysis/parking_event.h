@@ -8,6 +8,8 @@
 #ifndef LOW_POWER_PARKING_EVENT_H
 #define LOW_POWER_PARKING_EVENT_H
 
+#include "utils/frame_source.h"
+
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -53,6 +55,7 @@ struct ParkingFrame {
     ParkingFreshness freshness;
     std::vector<ParkingPerson> people;  // 原图坐标中本帧实际观测到的人员。
     int64_t capture_monotonic_ms = 0;  // 实时输入的采集时刻。
+    SourceFrameKey source_key{};
 };
 
 // 表示一轮入区事件当前的阶段。TRIGGERED 持续到重新布防。
@@ -67,6 +70,11 @@ struct ParkingRecording {
     int64_t frame_index;
     int64_t begin_ms;
     int64_t end_ms;
+    SourceFrameKey source_key{};
+    // 本次停留只统计同一跟踪 ID 在区内的新鲜结果。
+    int64_t first_observation_ms = 0;
+    uint64_t fresh_observations = 0;
+    int64_t max_observation_gap_ms = 0;
 };
 
 // 保存一次观测前后的状态、判定原因和本次新产生的录像请求。
@@ -92,6 +100,8 @@ private:
     struct Candidate {
         int64_t first_ms;
         int64_t last_ms;
+        uint64_t observations;
+        int64_t max_gap_ms;
     };
 
     // 检查人员框的底边中心是否位于原图关注区。
@@ -101,6 +111,7 @@ private:
     ParkingState state_ = ParkingState::IDLE;
     std::map<int, Candidate> candidates_;
     std::optional<int64_t> last_fresh_ms_;
+    std::optional<SourceFrameKey> epoch_;
     // 上次请求的结束时间独立于事件布防状态，用于避免两段录像重叠。
     std::optional<int64_t> recording_end_ms_;
 };

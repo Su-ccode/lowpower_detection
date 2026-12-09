@@ -1,7 +1,14 @@
+<!--
+@file README.md
+@brief 视频采集模块说明
+
+介绍采集模式、公共帧接口及采集缓冲的取还方式。
+-->
+
 # `src/capture/` — 采集模块
 
 多路视频采集，支持四种输入模式：实时摄像头 (RTSP/V4L2)、MIPI 摄像头、USB 摄像头和本地 MP4 文件。
-所有模式通过 `CaptureManager` 统一管理，对外接口一致。
+所有模式通过 `CaptureManager` 统一管理。USB 和 MP4 用 `InputAdapter → FrameHub` 发布应用自有 BGR24 帧。
 
 ## 文件
 
@@ -11,10 +18,11 @@
 | [capture_manager.cpp](capture_manager.cpp) | 管理器的实现：创建通道、启动/停止所有线程 |
 | [stream_loader.h](stream_loader.h) | 单路流加载器 — FFmpeg 解封装 + MPP 硬件解码 |
 | [stream_loader.cpp](stream_loader.cpp) | 流加载器实现 |
+| [input_adapter.h](input_adapter.h) | 公共帧身份分配，录像和推理分发 |
 | [file_reader.h](file_reader.h) | 单路文件读取器 — OpenCV VideoCapture 读本地 MP4 |
 | [file_reader.cpp](file_reader.cpp) | 文件读取器实现 |
 | [local_camera_reader.h](local_camera_reader.h) | 本地摄像头读取器 — V4L2 采集 (MIPI/USB) |
-| [local_camera_reader.cpp](local_camera_reader.cpp) | V4L2 帧循环: dequeue → RGA 转换 → FrameBuffer |
+| [local_camera_reader.cpp](local_camera_reader.cpp) | V4L2 帧循环，出队、转换、建立自有帧、归还、分发 |
 | [v4l2_capture.h](v4l2_capture.h) | V4L2 MMAP 底层封装 — open/set_fmt/reqbufs/dequeue |
 | [v4l2_capture.cpp](v4l2_capture.cpp) | V4L2 ioctl 实现 (Single-plane + Multi-plane) |
 | [bgr_frame.h](bgr_frame.h) | BGR 帧数据结构 + 预分配工作区 |
@@ -36,7 +44,7 @@ CaptureManager
  └── Channel[3] ...
         │
         ▼
-   FrameBuffer<ChannelFrame>  (每路独立有界队列, capacity=源帧率)
+   FrameBuffer<ChannelFrame>  (每路独立有界队列, capacity=system.frame_buffer_size)
 ```
 
 ## 四种采集模式
@@ -46,7 +54,7 @@ CaptureManager
 | `CAMERA` | `StreamLoader` | RTSP/RTMP/V4L2 编码流 | FFmpeg 解封装 + **MPP 硬解码** + **RGA YUV→BGR** | MPP + RGA |
 | `FILE_MP4` | `FileReader` | 本地 MP4 文件 | OpenCV VideoCapture 软解码 | — (仅开发/测试用) |
 | `MIPI_CAMERA` | `LocalCameraReader` | MIPI 摄像头 raw 帧 | V4L2 MMAP dequeue + **RGA YUV→BGR** | RGA |
-| `USB_CAMERA` | `LocalCameraReader` | USB 摄像头 raw 帧 | V4L2 MMAP dequeue + **RGA YUV→BGR** | RGA |
+| `USB_CAMERA` | `LocalCameraReader` | USB 摄像头 MJPG 或原始像素 | V4L2 MMAP，stb_image 解码 MJPG 或 RGA／OpenCV 像素转换 | 以转换日志为准 |
 
 ## StreamLoader 数据流
 
@@ -69,25 +77,27 @@ RTSP/RTMP URL
   → cv::VideoCapture::open()
   → 循环: cap >> frame            # BGR 帧
   → 帧率控制 (匹配源帧率)
-  → 文件播完自动循环
-  → FrameBuffer::push(ChannelFrame)
+  → 文件播完按配置结束或循环并递增 source_epoch
+  → InputAdapter → FrameHub → 录像旁路、推理队列
 ```
 
 ## LocalCameraReader 数据流 (MIPI/USB)
 
 ```
 /dev/videoX (MIPI/USB)
-  → V4L2Capture::open()            # VIDIOC_QUERYCAP → S_FMT → REQBUFS(MMAP)
+  → V4L2Capture::open()            # QUERYCAP → 格式与帧率协商 → REQBUFS(MMAP)
   → V4L2Capture::start()           # VIDIOC_STREAMON
   → 循环:
-      V4L2Capture::dequeue()       # VIDIOC_DQBUF → CapturedFrame (NV12/YUYV)
-      RGA convertCapturedFrameToBgr()  # YUV→BGR 硬件转换 + 镜像/旋转
-      cv::Mat 封装 BgrFrame
-      FrameBuffer::push(ChannelFrame)
-      V4L2Capture::requeue()       # VIDIOC_QBUF
+      V4L2Capture::dequeue()       # DQBUF 并记录本机单调接收时刻
+      convertCapturedFrameToBgr() # MJPG 解码或原始像素转换
+      cv::Mat::clone()             # 建立应用持有的 BGR24 帧
+      V4L2Capture::requeue()       # QBUF 归还驱动缓冲
+      InputAdapter → FrameHub → 录像旁路、推理队列
 ```
 
 > **MIPI fallback**: 当配置 `mipi_fallback=true` 时，若主节点打开失败，自动尝试 `fallback_nodes` 列表中的候选 `/dev/videoX` 节点。
+
+[实验 D](../../docs/W05/W05_EXP_D_USB_MP4.md) 包含 450 帧探针、公共帧字段及触发和录像验收方法。
 
 ## 对外接口 (CaptureManager)
 

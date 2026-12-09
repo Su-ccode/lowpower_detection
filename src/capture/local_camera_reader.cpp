@@ -1,6 +1,14 @@
+/**
+ * @file local_camera_reader.cpp
+ * @brief V4L2 本地摄像头读取器实现
+ *
+ * 采集并转换 V4L2 帧，在归还驱动缓冲后发布应用自有图像。
+ */
+
 #include "capture/local_camera_reader.h"
 #include "capture/rga_convert.h"
 #include "utils/logger.h"
+#include "utils/frame_trace.h"
 #include "utils/performance.h"
 
 #include <algorithm>
@@ -10,9 +18,34 @@
 
 namespace lpd {
 
+namespace {
+
+// 负责一次成功出队对应的归还。提前返回或转换异常也要归还同一个 buffer index。
+class CaptureLease {
+public:
+    CaptureLease(V4L2Capture& capture, uint32_t index) : capture_(capture), index_(index) {}
+    ~CaptureLease() { if (active_) release(); }
+    CaptureLease(const CaptureLease&) = delete;
+    CaptureLease& operator=(const CaptureLease&) = delete;
+
+    int release() {
+        active_ = false;
+        return capture_.requeue(index_);
+    }
+
+private:
+    V4L2Capture& capture_;
+    uint32_t index_;
+    bool active_ = true;
+};
+
+}  // namespace
+
 LocalCameraReader::LocalCameraReader(int channel_id, const AppConfig::CameraConfig& cam_config,
                                      FrameBuffer<ChannelFrame>* output_buffer)
-    : channel_id_(channel_id), cam_config_(cam_config), output_buffer_(output_buffer) {
+    : channel_id_(channel_id), cam_config_(cam_config),
+      adapter_(channel_id, (cam_config.mode == CaptureMode::USB_CAMERA ? "usb:" : "mipi:") +
+                           std::to_string(channel_id), output_buffer) {
 }
 
 LocalCameraReader::~LocalCameraReader() {
@@ -25,7 +58,8 @@ uint32_t LocalCameraReader::pixelFormat() const {
     if (lower == "nv12") return V4L2_PIX_FMT_NV12;
     if (lower == "yuyv" || lower == "yuy2") return V4L2_PIX_FMT_YUYV;
     if (lower == "bgr24" || lower == "bgr3") return V4L2_PIX_FMT_BGR24;
-    return V4L2_PIX_FMT_NV12;
+    if (lower == "mjpg" || lower == "mjpeg") return V4L2_PIX_FMT_MJPEG;
+    return 0;
 }
 
 bool LocalCameraReader::openNode(const std::string& node) {
@@ -36,9 +70,21 @@ bool LocalCameraReader::openNode(const std::string& node) {
     cfg.pixel_format = pixelFormat();
     cfg.buffer_count = static_cast<uint32_t>(cam_config_.buffer_count);
     cfg.set_format = cam_config_.set_format;
+    cfg.fps = cam_config_.fps;
+    if (!cfg.pixel_format) {
+        LOG_ERROR("[LocalCameraReader] 不支持配置的格式 %s", cam_config_.pixel_format.c_str());
+        return false;
+    }
 
     LOG_INFO("[LocalCameraReader] ch%d 尝试打开 %s", channel_id_, node.c_str());
     if (capture_.open(cfg) != 0) {
+        capture_.close();
+        return false;
+    }
+    const auto negotiated = capture_.pixelFormat();
+    if (negotiated != V4L2_PIX_FMT_YUYV && negotiated != V4L2_PIX_FMT_NV12 &&
+        negotiated != V4L2_PIX_FMT_BGR24 && negotiated != V4L2_PIX_FMT_MJPEG) {
+        LOG_ERROR("[LocalCameraReader] 协商的格式 %#x 无转换实现", negotiated);
         capture_.close();
         return false;
     }
@@ -49,15 +95,15 @@ bool LocalCameraReader::openNode(const std::string& node) {
 
     width_ = static_cast<int>(capture_.width());
     height_ = static_cast<int>(capture_.height());
-    fps_ = cam_config_.fps > 0 ? cam_config_.fps : 25.0;
+    fps_ = capture_.fps();
     cam_config_.url = node;
-    LOG_INFO("[LocalCameraReader] ch%d 已打开 %s %dx%d@%.1ffps format=%s",
-             channel_id_, node.c_str(), width_, height_, fps_, cam_config_.pixel_format.c_str());
+    LOG_INFO("[LocalCameraReader] ch%d 已打开 %s %dx%d negotiated_fps=%.3f fourcc=%#x",
+             channel_id_, node.c_str(), width_, height_, fps_, negotiated);
     return true;
 }
 
 bool LocalCameraReader::open() {
-    if (!output_buffer_) return false;
+    if (!adapter_.ready()) return false;
 
     if (openNode(cam_config_.url)) return true;
 
@@ -74,7 +120,8 @@ bool LocalCameraReader::open() {
 }
 
 void LocalCameraReader::start() {
-    if (running_.load()) return;
+    if (running_.load() || thread_.joinable()) return;
+    adapter_.beginEpoch();
     stop_flag_.store(false);
     running_.store(true);
     thread_ = std::thread(&LocalCameraReader::runLoop, this);
@@ -88,12 +135,12 @@ void LocalCameraReader::stop() {
 }
 
 void LocalCameraReader::runLoop() {
-    using namespace std::chrono;
     const int output_w = width_ > 0 ? width_ : cam_config_.width;
     const int output_h = height_ > 0 ? height_ : cam_config_.height;
 
     if (workspace_.ensure(static_cast<uint32_t>(output_w), static_cast<uint32_t>(output_h)) != 0) {
         LOG_ERROR("[LocalCameraReader] ch%d BGR 工作区准备失败", channel_id_);
+        running_.store(false);
         return;
     }
 
@@ -106,54 +153,66 @@ void LocalCameraReader::runLoop() {
         int ret = capture_.dequeue(&captured, 100);
         if (ret == 1) continue;
         if (ret < 0) {
-            LOG_WARN("[LocalCameraReader] ch%d dequeue 失败", channel_id_);
-            continue;
+            LOG_WARN("[LocalCameraReader] ch%d dequeue 失败，结束本次采集", channel_id_);
+            break;
         }
 
-        BgrFrame bgr = workspace_.makeFrame(captured.sequence, captured.timestamp_us);
-        bool ok = convertCapturedFrameToBgr(captured, &bgr) == 0;
-        if (ok) {
-            ok = applyBgrTransform(&bgr, cam_config_.mirror, cam_config_.rotation) == 0;
+        CaptureLease lease(capture_, captured.buffer_index);
+        ChannelFrame cf;
+        cf.channel_id = channel_id_;
+        cf.frame_index = frame_index_++;
+        cf.capture_monotonic_ms = captured.recv_mono_ns / 1000000;
+        cf.timestamp_ms = captured.timestamp_us > 0 ? captured.timestamp_us / 1000 : cf.capture_monotonic_ms;
+        auto& source = cf.source;
+        source.key = adapter_.nextKey();
+        source.recv_mono_ns = captured.recv_mono_ns;
+        if (captured.timestamp_us > 0) source.timestamp_us = captured.timestamp_us;
+        source.driver_sequence = captured.sequence;
+        source.buffer_index = captured.buffer_index;
+        source.driver_flags = captured.flags;
+        source.clock = (captured.flags & V4L2_BUF_FLAG_TIMESTAMP_MASK) == V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC
+                           ? SourceClock::V4L2_MONOTONIC : SourceClock::V4L2_UNKNOWN;
+        source.width = captured.width;
+        source.height = captured.height;
+        source.fourcc = captured.pixel_format;
+        source.plane_count = captured.plane_count;
+        for (uint32_t i = 0; i < captured.plane_count; ++i) {
+            const auto& plane = captured.planes[i];
+            source.planes[i] = {captured.pixel_format == V4L2_PIX_FMT_MJPEG ? 0 : plane.stride,
+                                plane.data_offset, plane.bytes_used};
         }
+        traceInputFrame("dqbuf", cf);
 
-        if (ok) {
-            cv::Mat view(static_cast<int>(bgr.height), static_cast<int>(bgr.width), CV_8UC3,
-                         bgr.data, bgr.stride);
-            ChannelFrame cf;
-            cf.channel_id = channel_id_;
-            cf.frame = view.clone();
-            cf.timestamp_ms = captured.timestamp_us > 0
-                ? captured.timestamp_us / 1000
-                : duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
-            cf.frame_index = frame_index_++;
-            cf.capture_monotonic_ms = captureClockMs();
-            if (frame_observer_ && !stop_flag_.load()) frame_observer_(cf);
-
-            if (!output_buffer_->push(cf, 100)) {
-                auto policy = AppConfig::getInstance().recorder_frame_drop;
-                if (policy == FrameDropPolicy::DROP_OLDEST) {
-                    ChannelFrame old;
-                    if (output_buffer_->tryPop(old)) {
-                        StatsCollector::instance().recordDroppedFrame();
-                    }
-                    if (!output_buffer_->push(cf, 100)) {
-                        StatsCollector::instance().recordDroppedFrame();
-                        LOG_WARN("[LocalCameraReader] ch%d push 超时 (已尝试 drop_oldest)", channel_id_);
-                    }
-                } else {
-                    StatsCollector::instance().recordDroppedFrame();
-                    LOG_WARN("[LocalCameraReader] ch%d push 超时", channel_id_);
-                }
+        const char* backend = "-";
+        try {
+            BgrFrame bgr = workspace_.makeFrame(captured.sequence, captured.timestamp_us);
+            if (!(captured.flags & V4L2_BUF_FLAG_ERROR) &&
+                convertCapturedFrameToBgr(captured, &bgr, &backend) == 0 &&
+                applyBgrTransform(&bgr, cam_config_.mirror, cam_config_.rotation) == 0) {
+                const cv::Mat view(static_cast<int>(bgr.height), static_cast<int>(bgr.width), CV_8UC3,
+                                   bgr.data, bgr.stride);
+                cf.frame = view.clone();
+                traceInputFrame("handoff_owned", cf, "ok", backend);
             }
-        } else {
-            LOG_WARN("[LocalCameraReader] ch%d 帧转换失败 sequence=%u", channel_id_, captured.sequence);
+        } catch (const cv::Exception& error) {
+            LOG_WARN("[LocalCameraReader] ch%d 帧转换异常 sequence=%u: %s",
+                     channel_id_, captured.sequence, error.what());
         }
 
-        if (capture_.requeue(captured.buffer_index) != 0) {
-            LOG_WARN("[LocalCameraReader] ch%d requeue 失败 index=%u", channel_id_, captured.buffer_index);
+        // 自有副本建立后即可归还。录像旁路和等待推理队列都在 QBUF 之后执行。
+        const int returned = lease.release();
+        traceInputFrame("qbuf", cf, returned == 0 ? "ok" : "error");
+        if (returned != 0) break;
+        if (cf.frame.empty()) {
+            traceInputFrame("convert_drop", cf);
+            LOG_WARN("[LocalCameraReader] ch%d 帧转换失败 sequence=%u", channel_id_, captured.sequence);
+        } else if (!stop_flag_.load()) {
+            // UVC 实时输入遇到慢消费者时按配置淘汰帧，保持采集线程可继续出队。
+            adapter_.publish(cf, cam_config_.mode == CaptureMode::USB_CAMERA ? 0 : 100);
         }
     }
 
+    running_.store(false);
     LOG_INFO("[LocalCameraReader] ch%d 退出", channel_id_);
 }
 
